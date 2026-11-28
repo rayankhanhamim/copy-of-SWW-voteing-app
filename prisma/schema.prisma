@@ -1,0 +1,57 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ElectionSettings {
+  id              Int      @id @default(1)
+  startTime       DateTime @map("start_time")
+  durationMinutes Int      @default(30) @map("duration_minutes")
+  resultsDelayMin Int      @default(10) @map("results_delay_minutes")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("election_settings")
+}
+
+model Member {
+  id        Int       @id @default(autoincrement())
+  memberId  String    @unique @map("member_id")
+  code      String
+  weight    Int       @default(1)
+  hasVoted  Boolean   @default(false) @map("has_voted")
+  votedAt   DateTime? @map("voted_at")
+  votes     Vote[]
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@map("members")
+}
+
+model Candidate {
+  id       Int    @id @default(autoincrement())
+  name     String
+  position String
+  votes    Vote[]
+
+  @@map("candidates")
+}
+
+model Vote {
+  id            Int       @id @default(autoincrement())
+  memberId      String    @map("member_id")
+  candidateId   Int       @map("candidate_id")
+  position      String
+  weightApplied Int       @map("weight_applied")
+  votedAt       DateTime  @default(now()) @map("voted_at")
+  member        Member    @relation(fields: [memberId], references: [memberId])
+  candidate     Candidate @relation(fields: [candidateId], references: [id])
+
+  @@unique([memberId, position])
+  @@map("votes")
+}
