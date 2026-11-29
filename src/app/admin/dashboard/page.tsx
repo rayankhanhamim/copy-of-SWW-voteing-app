@@ -25,9 +25,13 @@ interface Settings {
   startTime: string;
   durationMinutes: number;
   resultsDelayMin: number;
+  orgName?: string;
+  headerSubtitle?: string;
+  logoSvg?: string | null;
+  footerText?: string;
 }
 
-type Tab = 'results' | 'voters' | 'settings' | 'add-voter';
+type Tab = 'results' | 'voters' | 'add-voter' | 'branding' | 'settings' | 'reset';
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -47,15 +51,28 @@ export default function AdminDashboard() {
   const [newWeight, setNewWeight] = useState('1');
   const [bulkCsv, setBulkCsv] = useState('');
 
-  // Settings form
+  // Settings & Timing form
   const [startTimeInput, setStartTimeInput] = useState('');
   const [durationInput, setDurationInput] = useState('30');
   const [delayInput, setDelayInput] = useState('10');
 
+  // Branding form
+  const [orgNameInput, setOrgNameInput] = useState('Committee Election 2027');
+  const [headerSubtitleInput, setHeaderSubtitleInput] = useState('Official Voting Portal');
+  const [logoSvgInput, setLogoSvgInput] = useState('');
+  const [footerTextInput, setFooterTextInput] = useState('© 2027 Organization Committee. All rights reserved.');
+
+  // Reset confirmation modals
+  const [confirmModal, setConfirmModal] = useState<'reset_votes' | 'clear_all' | null>(null);
+  const [resetting, setResetting] = useState(false);
+
   const flash = (message: string, isError = false) => {
     if (isError) setErr(message);
     else setMsg(message);
-    setTimeout(() => { setMsg(''); setErr(''); }, 4000);
+    setTimeout(() => {
+      setMsg('');
+      setErr('');
+    }, 5000);
   };
 
   const fetchAll = useCallback(async () => {
@@ -67,7 +84,10 @@ export default function AdminDashboard() {
         fetch('/api/admin/settings'),
       ]);
 
-      if (resRes.status === 401) { router.push('/admin'); return; }
+      if (resRes.status === 401) {
+        router.push('/admin');
+        return;
+      }
 
       if (resRes.ok) {
         const d = await resRes.json();
@@ -84,12 +104,17 @@ export default function AdminDashboard() {
         if (d.settings) {
           setSettings(d.settings);
           const dt = new Date(d.settings.startTime);
-          // Format for datetime-local input (YYYY-MM-DDTHH:mm)
           const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
-            .toISOString().slice(0, 16);
+            .toISOString()
+            .slice(0, 16);
           setStartTimeInput(local);
-          setDurationInput(String(d.settings.durationMinutes));
-          setDelayInput(String(d.settings.resultsDelayMin));
+          setDurationInput(String(d.settings.durationMinutes || 30));
+          setDelayInput(String(d.settings.resultsDelayMin || 10));
+
+          if (d.settings.orgName) setOrgNameInput(d.settings.orgName);
+          if (d.settings.headerSubtitle) setHeaderSubtitleInput(d.settings.headerSubtitle);
+          if (d.settings.logoSvg) setLogoSvgInput(d.settings.logoSvg);
+          if (d.settings.footerText) setFooterTextInput(d.settings.footerText);
         }
       }
     } finally {
@@ -97,7 +122,9 @@ export default function AdminDashboard() {
     }
   }, [router]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,11 +136,22 @@ export default function AdminDashboard() {
           startTime: new Date(startTimeInput).toISOString(),
           durationMinutes: Number(durationInput),
           resultsDelayMin: Number(delayInput),
+          orgName: orgNameInput,
+          headerSubtitle: headerSubtitleInput,
+          logoSvg: logoSvgInput.trim() || null,
+          footerText: footerTextInput,
         }),
       });
-      if (res.ok) { flash('Settings saved!'); fetchAll(); }
-      else { const d = await res.json(); flash(d.error || 'Failed', true); }
-    } catch { flash('Network error', true); }
+      if (res.ok) {
+        flash('Settings and Branding successfully updated!');
+        fetchAll();
+      } else {
+        const d = await res.json();
+        flash(d.error || 'Failed to update settings', true);
+      }
+    } catch {
+      flash('Network error while saving settings', true);
+    }
   };
 
   const handleAddVoter = async (e: React.FormEvent) => {
@@ -125,11 +163,18 @@ export default function AdminDashboard() {
         body: JSON.stringify({ memberId: newMemberId, code: newCode, weight: Number(newWeight) }),
       });
       if (res.ok) {
-        flash('Voter added!');
-        setNewMemberId(''); setNewCode(''); setNewWeight('1');
+        flash('Voter added successfully!');
+        setNewMemberId('');
+        setNewCode('');
+        setNewWeight('1');
         fetchAll();
-      } else { const d = await res.json(); flash(d.error || 'Failed', true); }
-    } catch { flash('Network error', true); }
+      } else {
+        const d = await res.json();
+        flash(d.error || 'Failed to add voter', true);
+      }
+    } catch {
+      flash('Network error', true);
+    }
   };
 
   const handleBulkImport = async (e: React.FormEvent) => {
@@ -142,76 +187,163 @@ export default function AdminDashboard() {
       });
       const d = await res.json();
       if (res.ok) {
-        flash(`Imported ${d.imported} voter(s). Skipped: ${d.skipped}.`);
+        flash(`Successfully imported ${d.imported} voter(s). Skipped: ${d.skipped}.`);
         setBulkCsv('');
         fetchAll();
-      } else { flash(d.error || 'Failed', true); }
-    } catch { flash('Network error', true); }
+      } else {
+        flash(d.error || 'Failed to import voters', true);
+      }
+    } catch {
+      flash('Network error during import', true);
+    }
+  };
+
+  const handleResetAction = async (action: 'reset_votes' | 'clear_all') => {
+    setResetting(true);
+    try {
+      const res = await fetch('/api/admin/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        flash(d.message || 'Reset completed.');
+        setConfirmModal(null);
+        fetchAll();
+      } else {
+        flash(d.error || 'Reset failed', true);
+      }
+    } catch {
+      flash('Network error during reset', true);
+    } finally {
+      setResetting(false);
+    }
   };
 
   const handleExport = () => {
     window.location.href = '/api/admin/voters/export';
   };
 
-  const presidents = results.filter((r) => r.position === 'president').sort((a, b) => b.weightedVotes - a.weightedVotes);
-  const secretaries = results.filter((r) => r.position === 'secretary').sort((a, b) => b.weightedVotes - a.weightedVotes);
+  const presidents = results
+    .filter((r) => r.position === 'president')
+    .sort((a, b) => b.weightedVotes - a.weightedVotes);
+  const secretaries = results
+    .filter((r) => r.position === 'secretary')
+    .sort((a, b) => b.weightedVotes - a.weightedVotes);
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'results', label: '📊 Results' },
     { id: 'voters', label: '👥 Voters' },
     { id: 'add-voter', label: '➕ Add Voters' },
-    { id: 'settings', label: '⚙️ Settings' },
+    { id: 'branding', label: '🎨 Header & Logo' },
+    { id: 'settings', label: '⏱️ Election Time' },
+    { id: 'reset', label: '🧹 Testing & Reset' },
   ];
 
   return (
-    <div className="min-h-screen bg-gray-100">
-      <header className="bg-blue-900 text-white py-5 shadow-lg">
-        <div className="max-w-6xl mx-auto px-4 flex items-center justify-between">
-          <div>
-            <div className="text-xl font-bold">🗳️ Committee Election 2027</div>
-            <div className="text-blue-300 text-xs">Admin Dashboard</div>
+    <div className="min-h-screen bg-gray-100 flex flex-col">
+      {/* Header */}
+      <header className="bg-slate-900 text-white py-5 shadow-lg border-b border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {settings?.logoSvg ? (
+              <div
+                className="w-10 h-10 rounded-lg bg-white/10 p-1 flex items-center justify-center shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                dangerouslySetInnerHTML={{ __html: settings.logoSvg }}
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-lg bg-blue-600/30 flex items-center justify-center text-xl">
+                🗳️
+              </div>
+            )}
+            <div>
+              <div className="text-xl font-bold">{settings?.orgName || 'Committee Election 2027'}</div>
+              <div className="text-blue-300 text-xs">Admin Control Center</div>
+            </div>
           </div>
-          <div className="flex gap-4 items-center">
-            <span className="text-blue-200 text-sm">
-              {votedCount}/{totalVoters} voted
+
+          <div className="flex gap-3 items-center flex-wrap">
+            <span className="bg-slate-800 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-200">
+              {votedCount}/{totalVoters} Voted ({totalVoters > 0 ? Math.round((votedCount / totalVoters) * 100) : 0}%)
             </span>
-            <button onClick={handleExport} className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded-lg font-semibold transition-colors">
-              ⬇ Export CSV
+            <button
+              onClick={handleExport}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-semibold transition-colors flex items-center gap-1.5 shadow"
+            >
+              <span>⬇</span> Export CSV
             </button>
-            <a href="/" className="text-blue-300 hover:text-white text-sm">← Public Site</a>
+            <a
+              href="/"
+              target="_blank"
+              className="text-slate-300 hover:text-white text-xs border border-slate-700 px-3 py-1.5 rounded-lg hover:bg-slate-800"
+            >
+              View Public Site ↗
+            </a>
           </div>
         </div>
       </header>
 
-      {/* Flash messages */}
-      {msg && <div className="max-w-6xl mx-auto px-4 mt-3"><div className="success-box">{msg}</div></div>}
-      {err && <div className="max-w-6xl mx-auto px-4 mt-3"><div className="error-box">{err}</div></div>}
+      {/* Notifications */}
+      {msg && (
+        <div className="max-w-6xl mx-auto px-4 mt-4 w-full">
+          <div className="bg-emerald-50 border border-emerald-300 text-emerald-800 px-4 py-3 rounded-lg text-sm font-medium flex items-center gap-2">
+            <span>✅</span>
+            <span>{msg}</span>
+          </div>
+        </div>
+      )}
+      {err && (
+        <div className="max-w-6xl mx-auto px-4 mt-4 w-full">
+          <div className="bg-red-50 border border-red-300 text-red-800 px-4 py-3 rounded-lg text-sm font-medium flex items-center gap-2">
+            <span>⚠️</span>
+            <span>{err}</span>
+          </div>
+        </div>
+      )}
 
       {/* Stats bar */}
       <div className="bg-white border-b shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap gap-6 text-sm">
-          <div><span className="text-gray-500">Total Members:</span> <span className="font-bold text-gray-900">{totalVoters}</span></div>
-          <div><span className="text-gray-500">Voted:</span> <span className="font-bold text-green-700">{votedCount}</span></div>
-          <div><span className="text-gray-500">Pending:</span> <span className="font-bold text-orange-600">{totalVoters - votedCount}</span></div>
-          <div><span className="text-gray-500">Turnout:</span> <span className="font-bold text-blue-800">{totalVoters > 0 ? Math.round((votedCount / totalVoters) * 100) : 0}%</span></div>
-          {settings && (
+        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap gap-6 text-xs md:text-sm">
+          <div>
+            <span className="text-gray-500">Total Members:</span>{' '}
+            <span className="font-bold text-gray-900">{totalVoters}</span>
+          </div>
+          <div>
+            <span className="text-gray-500">Voted:</span>{' '}
+            <span className="font-bold text-emerald-700">{votedCount}</span>
+          </div>
+          <div>
+            <span className="text-gray-500">Pending:</span>{' '}
+            <span className="font-bold text-amber-600">{totalVoters - votedCount}</span>
+          </div>
+          <div>
+            <span className="text-gray-500">Duration:</span>{' '}
+            <span className="font-bold text-gray-900">{settings?.durationMinutes || 30} mins</span>
+          </div>
+          {settings?.startTime && (
             <div>
-              <span className="text-gray-500">Election Start:</span>{' '}
-              <span className="font-bold text-gray-900">{new Date(settings.startTime).toLocaleString()}</span>
+              <span className="text-gray-500">Start Time:</span>{' '}
+              <span className="font-bold text-gray-900">
+                {new Date(settings.startTime).toLocaleString()}
+              </span>
             </div>
           )}
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="max-w-6xl mx-auto px-4 mt-6">
-        <div className="flex gap-2 flex-wrap mb-6">
+      {/* Main Tabs Container */}
+      <div className="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
+        {/* Navigation Tabs */}
+        <div className="flex gap-2 flex-wrap mb-6 border-b pb-4">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`px-5 py-2 rounded-lg font-semibold text-sm transition-colors ${
-                tab === t.id ? 'bg-blue-900 text-white' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
+              className={`px-4 py-2 rounded-lg font-semibold text-xs md:text-sm transition-all ${
+                tab === t.id
+                  ? 'bg-blue-900 text-white shadow-md'
+                  : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
               }`}
             >
               {t.label}
@@ -220,25 +352,37 @@ export default function AdminDashboard() {
         </div>
 
         {loading ? (
-          <div className="text-center py-16"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-800 mx-auto" /></div>
+          <div className="text-center py-16">
+            <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-800 mx-auto" />
+          </div>
         ) : (
           <>
-            {/* Results Tab */}
+            {/* Tab 1: Results */}
             {tab === 'results' && (
               <div className="space-y-6">
-                <div className="card">
-                  <h2 className="text-lg font-bold text-blue-900 mb-4">🏆 President Results</h2>
+                <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                  <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                    <span>🏆</span> President Results (Seat 1)
+                  </h2>
                   <div className="space-y-4">
                     {presidents.map((c, i) => (
                       <div key={c.id} className="flex items-center gap-4">
                         <div className="text-2xl">{i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'}</div>
                         <div className="flex-1">
-                          <div className="flex justify-between mb-1">
-                            <span className="font-semibold">{c.name}</span>
-                            <span className="text-sm text-gray-500">{c.weightedVotes} pts ({c.percentage}%) | {c.rawVotes} votes</span>
+                          <div className="flex justify-between mb-1 text-sm">
+                            <span className="font-bold text-gray-900">{c.name}</span>
+                            <span className="text-gray-600">
+                              <span className="font-bold text-blue-900">{c.weightedVotes} pts</span>{' '}
+                              ({c.percentage}%) • {c.rawVotes} vote(s)
+                            </span>
                           </div>
-                          <div className="w-full bg-gray-100 rounded-full h-3">
-                            <div className={`h-3 rounded-full ${i === 0 ? 'bg-green-500' : 'bg-blue-300'}`} style={{ width: `${c.percentage}%` }} />
+                          <div className="w-full bg-gray-100 rounded-full h-3.5">
+                            <div
+                              className={`h-3.5 rounded-full transition-all ${
+                                i === 0 ? 'bg-emerald-500' : 'bg-blue-400'
+                              }`}
+                              style={{ width: `${c.percentage}%` }}
+                            />
                           </div>
                         </div>
                       </div>
@@ -246,19 +390,29 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="card">
-                  <h2 className="text-lg font-bold text-blue-900 mb-4">📋 Secretary Results</h2>
+                <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                  <h2 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
+                    <span>📋</span> Secretary Results (Seat 2)
+                  </h2>
                   <div className="space-y-4">
                     {secretaries.map((c, i) => (
                       <div key={c.id} className="flex items-center gap-4">
                         <div className="text-2xl">{i === 0 ? '🥇' : '🥈'}</div>
                         <div className="flex-1">
-                          <div className="flex justify-between mb-1">
-                            <span className="font-semibold">{c.name}</span>
-                            <span className="text-sm text-gray-500">{c.weightedVotes} pts ({c.percentage}%) | {c.rawVotes} votes</span>
+                          <div className="flex justify-between mb-1 text-sm">
+                            <span className="font-bold text-gray-900">{c.name}</span>
+                            <span className="text-gray-600">
+                              <span className="font-bold text-blue-900">{c.weightedVotes} pts</span>{' '}
+                              ({c.percentage}%) • {c.rawVotes} vote(s)
+                            </span>
                           </div>
-                          <div className="w-full bg-gray-100 rounded-full h-3">
-                            <div className={`h-3 rounded-full ${i === 0 ? 'bg-green-500' : 'bg-blue-300'}`} style={{ width: `${c.percentage}%` }} />
+                          <div className="w-full bg-gray-100 rounded-full h-3.5">
+                            <div
+                              className={`h-3.5 rounded-full transition-all ${
+                                i === 0 ? 'bg-emerald-500' : 'bg-blue-400'
+                              }`}
+                              style={{ width: `${c.percentage}%` }}
+                            />
                           </div>
                         </div>
                       </div>
@@ -268,33 +422,42 @@ export default function AdminDashboard() {
               </div>
             )}
 
-            {/* Voters Tab */}
+            {/* Tab 2: Voters */}
             {tab === 'voters' && (
-              <div className="card overflow-x-auto">
+              <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                 <div className="flex justify-between items-center mb-4">
-                  <h2 className="text-lg font-bold text-gray-900">Voter List ({members.length})</h2>
-                  <button onClick={handleExport} className="btn-secondary text-sm py-2">Export CSV</button>
+                  <div>
+                    <h2 className="text-lg font-bold text-gray-900">Voter Registry ({members.length})</h2>
+                    <p className="text-xs text-gray-500">All registered voting members and their participation status</p>
+                  </div>
+                  <button onClick={handleExport} className="btn-secondary text-xs py-2 px-3">
+                    Export CSV
+                  </button>
                 </div>
-                <table className="w-full text-sm">
+                <table className="w-full text-xs md:text-sm">
                   <thead>
                     <tr className="border-b bg-gray-50">
                       <th className="text-left py-3 px-3 text-gray-600">Member ID</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Weight</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Status</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Vote Weight</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Voting Status</th>
                       <th className="text-left py-3 px-3 text-gray-600">Voted At</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Added</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Added Date</th>
                     </tr>
                   </thead>
                   <tbody>
                     {members.map((m) => (
                       <tr key={m.id} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-3 font-mono font-semibold">{m.memberId}</td>
-                        <td className="py-3 px-3">{m.weight}</td>
+                        <td className="py-3 px-3 font-mono font-bold text-gray-900">{m.memberId}</td>
+                        <td className="py-3 px-3 font-semibold text-blue-900">{m.weight}×</td>
                         <td className="py-3 px-3">
                           {m.hasVoted ? (
-                            <span className="bg-green-100 text-green-800 px-2 py-1 rounded-full text-xs font-semibold">✓ Voted</span>
+                            <span className="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-xs font-semibold">
+                              ✓ Voted
+                            </span>
                           ) : (
-                            <span className="bg-orange-100 text-orange-700 px-2 py-1 rounded-full text-xs font-semibold">Pending</span>
+                            <span className="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-xs font-semibold">
+                              Pending
+                            </span>
                           )}
                         </td>
                         <td className="py-3 px-3 text-gray-500 text-xs">
@@ -308,98 +471,346 @@ export default function AdminDashboard() {
                   </tbody>
                 </table>
                 {members.length === 0 && (
-                  <div className="text-center py-8 text-gray-400">No voters added yet.</div>
+                  <div className="text-center py-10 text-gray-400 text-sm">
+                    No members registered yet. Use the "Add Voters" tab to add your members.
+                  </div>
                 )}
               </div>
             )}
 
-            {/* Add Voter Tab */}
+            {/* Tab 3: Add Voters */}
             {tab === 'add-voter' && (
               <div className="grid md:grid-cols-2 gap-6">
-                {/* Single voter */}
-                <div className="card">
-                  <h2 className="text-lg font-bold text-gray-900 mb-4">Add Single Voter</h2>
+                <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                  <h2 className="text-lg font-bold text-gray-900 mb-2">Add Single Voter</h2>
+                  <p className="text-xs text-gray-500 mb-4">
+                    Register an individual member with their ID, secret code, and voting power.
+                  </p>
                   <form onSubmit={handleAddVoter} className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Member ID</label>
-                      <input className="input-field" value={newMemberId} onChange={e => setNewMemberId(e.target.value)} required placeholder="e.g. MEM001" />
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Member ID
+                      </label>
+                      <input
+                        className="input-field"
+                        value={newMemberId}
+                        onChange={(e) => setNewMemberId(e.target.value)}
+                        required
+                        placeholder="e.g. M-101"
+                      />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Unique Code</label>
-                      <input className="input-field" value={newCode} onChange={e => setNewCode(e.target.value)} required placeholder="e.g. ABC123" />
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Unique 5-Digit Code
+                      </label>
+                      <input
+                        className="input-field font-mono uppercase"
+                        value={newCode}
+                        onChange={(e) => setNewCode(e.target.value)}
+                        required
+                        placeholder="e.g. 7K9X2"
+                      />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Weight (default 1)</label>
-                      <input type="number" className="input-field" value={newWeight} onChange={e => setNewWeight(e.target.value)} min="1" required />
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Voting Weight (Power)
+                      </label>
+                      <input
+                        type="number"
+                        className="input-field"
+                        value={newWeight}
+                        onChange={(e) => setNewWeight(e.target.value)}
+                        min="1"
+                        required
+                      />
+                      <p className="text-[11px] text-gray-400 mt-1">
+                        1 = standard vote. 2 or 3 = higher voting multiplier.
+                      </p>
                     </div>
-                    <button type="submit" className="btn-primary w-full">Add Voter</button>
+                    <button type="submit" className="btn-primary w-full py-2.5 rounded-lg font-bold">
+                      Add Member
+                    </button>
                   </form>
                 </div>
 
-                {/* Bulk import */}
-                <div className="card">
-                  <h2 className="text-lg font-bold text-gray-900 mb-4">Bulk Import (CSV)</h2>
-                  <p className="text-sm text-gray-500 mb-3">
-                    Paste CSV lines: <code className="bg-gray-100 px-1 rounded">member_id,code,weight</code> (one per line)
+                <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                  <h2 className="text-lg font-bold text-gray-900 mb-2">Bulk Import (CSV)</h2>
+                  <p className="text-xs text-gray-500 mb-3">
+                    Paste multiple members at once. Format: <code className="bg-gray-100 px-1 py-0.5 rounded text-blue-700">MemberID,UniqueCode,Weight</code> (one per line).
                   </p>
                   <form onSubmit={handleBulkImport} className="space-y-4">
                     <textarea
-                      className="input-field font-mono text-sm h-48 resize-none"
+                      className="input-field font-mono text-xs h-48 resize-none"
                       value={bulkCsv}
-                      onChange={e => setBulkCsv(e.target.value)}
-                      placeholder={"MEM001,CODE1,1\nMEM002,CODE2,2\nMEM003,CODE3,1"}
+                      onChange={(e) => setBulkCsv(e.target.value)}
+                      placeholder={"M-101,7K9X2,1\nM-102,B4R8Q,2\nM-103,9L2M5,1\nM-104,P1X7W,3"}
                       required
                     />
-                    <button type="submit" className="btn-primary w-full">Import Voters</button>
+                    <button type="submit" className="btn-primary w-full py-2.5 rounded-lg font-bold">
+                      Import CSV List
+                    </button>
                   </form>
                 </div>
               </div>
             )}
 
-            {/* Settings Tab */}
-            {tab === 'settings' && (
-              <div className="card max-w-lg">
-                <h2 className="text-lg font-bold text-gray-900 mb-5">Election Settings</h2>
+            {/* Tab 4: Branding & Logo */}
+            {tab === 'branding' && (
+              <div className="card bg-white p-6 md:p-8 rounded-xl shadow-sm border border-gray-200 max-w-2xl">
+                <div className="border-b pb-4 mb-6">
+                  <h2 className="text-xl font-bold text-gray-900">Header, Logo & Footer Branding</h2>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Customize the organization name, header subtitle, footer text, and left-corner SVG logo.
+                  </p>
+                </div>
+
                 <form onSubmit={handleSaveSettings} className="space-y-5">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Election Start Time</label>
+                    <label className="block text-xs font-semibold uppercase text-gray-700 mb-1.5">
+                      Organization / Election Title
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field text-base font-medium"
+                      value={orgNameInput}
+                      onChange={(e) => setOrgNameInput(e.target.value)}
+                      placeholder="e.g. Committee Election 2027"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase text-gray-700 mb-1.5">
+                      Header Subtitle
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      value={headerSubtitleInput}
+                      onChange={(e) => setHeaderSubtitleInput(e.target.value)}
+                      placeholder="e.g. Official Voting Portal"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-1.5">
+                      <label className="block text-xs font-semibold uppercase text-gray-700">
+                        Left-Corner Organization Logo (SVG Code)
+                      </label>
+                      <span className="text-[11px] text-gray-400">Paste raw &lt;svg&gt;...&lt;/svg&gt;</span>
+                    </div>
+                    <textarea
+                      className="input-field font-mono text-xs h-32 resize-y"
+                      value={logoSvgInput}
+                      onChange={(e) => setLogoSvgInput(e.target.value)}
+                      placeholder={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <!-- Paste your org SVG path here -->
+</svg>`}
+                    />
+                  </div>
+
+                  {/* SVG Live Preview Box */}
+                  <div className="bg-slate-900 p-4 rounded-xl border border-slate-800 text-white flex items-center gap-3">
+                    <div className="text-xs text-slate-400">Header Preview:</div>
+                    <div className="flex items-center gap-3">
+                      {logoSvgInput.trim() ? (
+                        <div
+                          className="w-10 h-10 rounded-lg bg-white/10 p-1 flex items-center justify-center shrink-0 [&>svg]:w-full [&>svg]:h-full"
+                          dangerouslySetInnerHTML={{ __html: logoSvgInput }}
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-blue-600/30 flex items-center justify-center text-xl">
+                          🗳️
+                        </div>
+                      )}
+                      <div>
+                        <div className="font-bold text-sm">{orgNameInput || 'Your Org Title'}</div>
+                        <div className="text-xs text-slate-400">{headerSubtitleInput || 'Subtitle'}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase text-gray-700 mb-1.5">
+                      Footer Text
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      value={footerTextInput}
+                      onChange={(e) => setFooterTextInput(e.target.value)}
+                      placeholder="e.g. © 2027 Organization Committee. All rights reserved."
+                    />
+                  </div>
+
+                  <button type="submit" className="btn-primary w-full py-3 rounded-lg font-bold shadow-md">
+                    Save Branding Updates
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Tab 5: Settings (Timing) */}
+            {tab === 'settings' && (
+              <div className="card bg-white p-6 md:p-8 rounded-xl shadow-sm border border-gray-200 max-w-lg">
+                <h2 className="text-xl font-bold text-gray-900 mb-2">Election Timing Configuration</h2>
+                <p className="text-xs text-gray-500 mb-6">
+                  Set the start time. The 30-minute timer will activate automatically when this time is reached.
+                </p>
+                <form onSubmit={handleSaveSettings} className="space-y-5">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase text-gray-700 mb-1.5">
+                      Election Start Date & Time
+                    </label>
                     <input
                       type="datetime-local"
-                      className="input-field"
+                      className="input-field font-semibold text-base"
                       value={startTimeInput}
-                      onChange={e => setStartTimeInput(e.target.value)}
+                      onChange={(e) => setStartTimeInput(e.target.value)}
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Duration (minutes)</label>
+                    <label className="block text-xs font-semibold uppercase text-gray-700 mb-1.5">
+                      Voting Duration (Minutes)
+                    </label>
                     <input
                       type="number"
                       className="input-field"
                       value={durationInput}
-                      onChange={e => setDurationInput(e.target.value)}
+                      onChange={(e) => setDurationInput(e.target.value)}
                       min="1"
                       required
                     />
+                    <p className="text-[11px] text-gray-400 mt-1">Default is 30 minutes.</p>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Results delay after close (minutes)</label>
+                    <label className="block text-xs font-semibold uppercase text-gray-700 mb-1.5">
+                      Public Results Delay (Minutes after voting closes)
+                    </label>
                     <input
                       type="number"
                       className="input-field"
                       value={delayInput}
-                      onChange={e => setDelayInput(e.target.value)}
+                      onChange={(e) => setDelayInput(e.target.value)}
                       min="0"
                       required
                     />
+                    <p className="text-[11px] text-gray-400 mt-1">
+                      Default is 10 minutes (results become visible at /results after 10 min).
+                    </p>
                   </div>
-                  <button type="submit" className="btn-primary w-full">Save Settings</button>
+                  <button type="submit" className="btn-primary w-full py-3 rounded-lg font-bold shadow-md">
+                    Save Timing Settings
+                  </button>
                 </form>
+              </div>
+            )}
+
+            {/* Tab 6: Testing & Reset Tools */}
+            {tab === 'reset' && (
+              <div className="space-y-6 max-w-2xl">
+                <div className="card bg-white p-6 md:p-8 rounded-xl shadow-sm border border-gray-200">
+                  <div className="border-b pb-4 mb-6">
+                    <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+                      <span>🛠️</span> Testing & Reset Tools
+                    </h2>
+                    <p className="text-xs text-gray-500 mt-1">
+                      Safely clear test data after practicing, so you can start completely clean for the real election.
+                    </p>
+                  </div>
+
+                  <div className="space-y-6">
+                    {/* Tool 1: Reset Votes Only */}
+                    <div className="p-5 border border-amber-200 bg-amber-50/50 rounded-xl">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <h3 className="font-bold text-amber-900 text-sm md:text-base">
+                            Option 1: Reset Votes Only (Keep Member List)
+                          </h3>
+                          <p className="text-xs text-amber-700 mt-1 leading-relaxed">
+                            Deletes all votes cast and resets all member statuses back to "Pending". Use this if you tested voting with your registered members and want to let them vote again.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4">
+                        <button
+                          onClick={() => setConfirmModal('reset_votes')}
+                          className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition-colors shadow"
+                        >
+                          Reset All Votes →
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Tool 2: Full Wipe */}
+                    <div className="p-5 border border-red-200 bg-red-50/50 rounded-xl">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <h3 className="font-bold text-red-900 text-sm md:text-base">
+                            Option 2: Delete All Dummy Data (Full Fresh Start)
+                          </h3>
+                          <p className="text-xs text-red-700 mt-1 leading-relaxed">
+                            Permanently wipes <strong>all test members</strong> and <strong>all test votes</strong>. Candidates and settings remain intact. Use this after testing dummy members to start 100% clean for the official election.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4">
+                        <button
+                          onClick={() => setConfirmModal('clear_all')}
+                          className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs px-4 py-2.5 rounded-lg transition-colors shadow"
+                        >
+                          Wipe All Members & Votes →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </>
         )}
       </div>
+
+      {/* Confirmation Modal */}
+      {confirmModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100">
+            <div className="text-4xl mb-3 text-center">
+              {confirmModal === 'reset_votes' ? '🔄' : '⚠️'}
+            </div>
+            <h3 className="text-lg font-bold text-gray-900 text-center mb-2">
+              {confirmModal === 'reset_votes' ? 'Reset All Votes?' : 'Wipe All Members & Votes?'}
+            </h3>
+            <p className="text-xs text-gray-600 text-center mb-6 leading-relaxed">
+              {confirmModal === 'reset_votes'
+                ? 'This will delete all votes currently recorded in the database. Member accounts will be reset to "Pending" so they can vote again.'
+                : 'This will permanently delete all member records and all votes. You will need to re-import your actual member list.'}
+            </p>
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => setConfirmModal(null)}
+                className="btn-secondary flex-1 py-2.5 rounded-lg text-xs font-semibold"
+                disabled={resetting}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleResetAction(confirmModal)}
+                className={`flex-1 py-2.5 rounded-lg text-xs font-bold text-white transition-colors ${
+                  confirmModal === 'reset_votes'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-red-600 hover:bg-red-700'
+                }`}
+                disabled={resetting}
+              >
+                {resetting ? 'Processing...' : 'Yes, Confirm Reset'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -3,6 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useElectionTimer } from '@/hooks/useElectionTimer';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer';
+import BottomTimer from '@/components/BottomTimer';
 
 interface Candidate {
   id: number;
@@ -12,7 +15,18 @@ interface Candidate {
 
 export default function VotePage() {
   const router = useRouter();
-  const { status, formattedCountdown, secondsLeft, loaded } = useElectionTimer();
+  const {
+    status,
+    formattedCountdown,
+    secondsLeft,
+    durationMinutes,
+    loaded,
+    orgName,
+    headerSubtitle,
+    logoSvg,
+    footerText,
+  } = useElectionTimer();
+
   const [candidates, setCandidates] = useState<{ president: Candidate[]; secretary: Candidate[] }>({
     president: [],
     secretary: [],
@@ -25,20 +39,10 @@ export default function VotePage() {
   const [alreadyVoted, setAlreadyVoted] = useState(false);
 
   useEffect(() => {
-    // Fetch candidates
-    fetch('/api/results')
-      .then(() => {}) // just to warm up
-      .catch(() => {});
-
-    // Fetch candidates from status endpoint or build them statically
-    // We'll use the admin/results endpoint but it may 401, so fetch from public
-    // Actually fetch candidates list via a custom approach — use /api/status to verify
-    // then load candidates hardcoded client-side from public endpoint
     loadCandidates();
   }, []);
 
   async function loadCandidates() {
-    // We load candidate data from API
     try {
       const res = await fetch('/api/candidates');
       if (res.ok) {
@@ -49,15 +53,12 @@ export default function VotePage() {
         });
       }
     } catch {
-      // fallback: set empty
+      // fallback
     }
     setPageLoading(false);
   }
 
   useEffect(() => {
-    if (loaded && status === 'closed') {
-      // Don't redirect — just show closed message
-    }
     if (loaded && status === 'pending') {
       router.push('/');
     }
@@ -65,7 +66,7 @@ export default function VotePage() {
 
   const handleSubmit = async () => {
     if (!selectedPresident || !selectedSecretary) {
-      setError('Please select a candidate for each position.');
+      setError('Please select one candidate for both President and Secretary.');
       return;
     }
 
@@ -99,9 +100,6 @@ export default function VotePage() {
     }
   };
 
-  const timerColor = secondsLeft < 300 ? 'text-red-600' : 'text-white';
-  const timerBg = secondsLeft < 300 ? 'bg-red-50 border-red-300 text-red-600' : 'bg-blue-800 text-white';
-
   if (pageLoading || !loaded) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -112,142 +110,184 @@ export default function VotePage() {
 
   if (alreadyVoted) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <header className="bg-blue-900 text-white py-6">
-          <div className="max-w-4xl mx-auto px-4 text-center">
-            <div className="text-3xl font-bold">🗳️ Committee Election 2027</div>
-          </div>
-        </header>
-        <main className="max-w-md mx-auto px-4 py-16 text-center">
-          <div className="card">
+      <div className="min-h-screen bg-gray-50 flex flex-col justify-between">
+        <Header orgName={orgName} headerSubtitle={headerSubtitle} logoSvg={logoSvg} />
+        <main className="max-w-md mx-auto px-4 py-16 text-center flex-1">
+          <div className="card bg-white shadow-md p-8 rounded-xl border border-gray-200">
             <div className="text-5xl mb-4">✅</div>
-            <h2 className="text-2xl font-bold text-gray-800 mb-2">Already Voted</h2>
-            <p className="text-gray-600">You have already cast your vote. Thank you for participating!</p>
-            <a href="/results" className="mt-6 inline-block btn-primary">View Results</a>
+            <h2 className="text-2xl font-bold text-gray-800 mb-2">Vote Already Recorded</h2>
+            <p className="text-gray-600 text-sm">
+              You have already cast your official ballot. Thank you for participating!
+            </p>
+            <a
+              href="/results"
+              className="mt-6 inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-lg text-sm transition-colors"
+            >
+              Go to Results Page →
+            </a>
           </div>
         </main>
+        <Footer footerText={footerText} />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-blue-900 text-white py-5 shadow-lg">
-        <div className="max-w-4xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="text-2xl font-bold">🗳️ Committee Election 2027</div>
-          {status === 'open' && (
-            <div className={`rounded-lg px-4 py-2 font-mono font-bold text-lg border ${secondsLeft < 300 ? 'bg-red-100 text-red-700 border-red-300' : 'bg-blue-700 text-white border-blue-500'}`}>
-              ⏱ Voting closes in {formattedCountdown}
-            </div>
-          )}
-          {status === 'closed' && (
-            <div className="bg-gray-700 text-gray-100 rounded-lg px-4 py-2 font-semibold">
-              🔒 Voting Closed
-            </div>
-          )}
-        </div>
-      </header>
+    <div className="min-h-screen bg-gray-50 flex flex-col justify-between">
+      <Header orgName={orgName} headerSubtitle={headerSubtitle} logoSvg={logoSvg} />
 
-      <main className="max-w-2xl mx-auto px-4 py-10">
+      <main className="max-w-2xl w-full mx-auto px-4 py-8 md:py-10 flex-1">
         {status === 'closed' ? (
-          <div className="card text-center">
+          <div className="card bg-white shadow-md p-8 rounded-xl text-center border border-gray-200">
             <div className="text-4xl mb-3">🔒</div>
-            <h2 className="text-2xl font-bold text-gray-700 mb-2">Voting is closed</h2>
-            <p className="text-gray-500">The voting window has ended.</p>
-            <a href="/results" className="mt-4 inline-block btn-primary">View Results</a>
+            <h2 className="text-2xl font-bold text-gray-800 mb-2">Voting is closed</h2>
+            <p className="text-gray-500 text-sm mb-6">
+              The 30-minute voting window has ended. No further submissions are accepted.
+            </p>
+            <a
+              href="/results"
+              className="inline-block bg-blue-600 hover:bg-blue-700 text-white font-medium px-5 py-2.5 rounded-lg text-sm transition-colors"
+            >
+              View Election Results →
+            </a>
           </div>
         ) : candidates.president.length === 0 ? (
-          <div className="card text-center">
+          <div className="card text-center p-8 bg-white rounded-xl">
             <p className="text-gray-500">Loading candidates...</p>
           </div>
         ) : (
           <>
-            <h1 className="text-2xl font-bold text-gray-900 mb-6 text-center">Cast Your Vote</h1>
-            <p className="text-gray-500 text-center mb-8 text-sm">
-              Select one candidate for each position below, then submit your ballot.
-            </p>
+            <div className="text-center mb-6">
+              <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
+                Official Ballot
+              </h1>
+              <p className="text-gray-500 text-xs md:text-sm mt-1">
+                Select 1 candidate for President and 1 candidate for Secretary.
+              </p>
+            </div>
 
-            {/* President */}
-            <div className="card mb-6">
-              <h2 className="text-xl font-bold text-blue-900 mb-4 flex items-center gap-2">
-                <span className="bg-blue-100 text-blue-800 rounded-full px-3 py-1 text-sm font-semibold">President</span>
-              </h2>
-              <div className="space-y-3">
-                {candidates.president.map((c) => (
-                  <label
-                    key={c.id}
-                    className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                      selectedPresident === c.id
-                        ? 'border-green-500 bg-green-50'
-                        : 'border-gray-200 hover:border-blue-300 hover:bg-blue-50'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="president"
-                      value={c.id}
-                      checked={selectedPresident === c.id}
-                      onChange={() => setSelectedPresident(c.id)}
-                      className="w-5 h-5 accent-green-600"
-                    />
-                    <span className="text-gray-900 font-medium text-lg">{c.name}</span>
-                    {selectedPresident === c.id && (
-                      <span className="ml-auto text-green-600 font-semibold text-sm">✔ Selected</span>
-                    )}
-                  </label>
-                ))}
+            {/* Position 1: President */}
+            <div className="card bg-white shadow-md border border-gray-200 rounded-xl p-5 md:p-6 mb-6">
+              <div className="flex items-center justify-between border-b pb-3 mb-4">
+                <div className="flex items-center gap-2">
+                  <span className="bg-blue-600 text-white text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded">
+                    Seat 1
+                  </span>
+                  <h2 className="text-lg md:text-xl font-bold text-gray-900">President</h2>
+                </div>
+                <span className="text-xs text-gray-500">Pick 1 candidate</span>
+              </div>
+
+              <div className="space-y-2.5">
+                {candidates.president.map((c) => {
+                  const isSelected = selectedPresident === c.id;
+                  return (
+                    <label
+                      key={c.id}
+                      className={`flex items-center gap-3.5 p-3.5 md:p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        isSelected
+                          ? 'border-emerald-500 bg-emerald-50/70 shadow-sm'
+                          : 'border-gray-200 hover:border-blue-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="president"
+                        value={c.id}
+                        checked={isSelected}
+                        onChange={() => setSelectedPresident(c.id)}
+                        className="w-5 h-5 accent-emerald-600"
+                      />
+                      <span className="text-gray-900 font-semibold text-base md:text-lg">
+                        {c.name}
+                      </span>
+                      {isSelected && (
+                        <span className="ml-auto text-emerald-700 bg-emerald-100 text-xs font-bold px-2 py-1 rounded-md">
+                          ✓ Selected
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Secretary */}
-            <div className="card mb-8">
-              <h2 className="text-xl font-bold text-blue-900 mb-4">
-                <span className="bg-blue-100 text-blue-800 rounded-full px-3 py-1 text-sm font-semibold">Secretary</span>
-              </h2>
-              <div className="space-y-3">
-                {candidates.secretary.map((c) => (
-                  <label
-                    key={c.id}
-                    className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                      selectedSecretary === c.id
-                        ? 'border-green-500 bg-green-50'
-                        : 'border-gray-200 hover:border-blue-300 hover:bg-blue-50'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="secretary"
-                      value={c.id}
-                      checked={selectedSecretary === c.id}
-                      onChange={() => setSelectedSecretary(c.id)}
-                      className="w-5 h-5 accent-green-600"
-                    />
-                    <span className="text-gray-900 font-medium text-lg">{c.name}</span>
-                    {selectedSecretary === c.id && (
-                      <span className="ml-auto text-green-600 font-semibold text-sm">✔ Selected</span>
-                    )}
-                  </label>
-                ))}
+            {/* Position 2: Secretary */}
+            <div className="card bg-white shadow-md border border-gray-200 rounded-xl p-5 md:p-6 mb-6">
+              <div className="flex items-center justify-between border-b pb-3 mb-4">
+                <div className="flex items-center gap-2">
+                  <span className="bg-blue-600 text-white text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded">
+                    Seat 2
+                  </span>
+                  <h2 className="text-lg md:text-xl font-bold text-gray-900">Secretary</h2>
+                </div>
+                <span className="text-xs text-gray-500">Pick 1 candidate</span>
+              </div>
+
+              <div className="space-y-2.5">
+                {candidates.secretary.map((c) => {
+                  const isSelected = selectedSecretary === c.id;
+                  return (
+                    <label
+                      key={c.id}
+                      className={`flex items-center gap-3.5 p-3.5 md:p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                        isSelected
+                          ? 'border-emerald-500 bg-emerald-50/70 shadow-sm'
+                          : 'border-gray-200 hover:border-blue-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="secretary"
+                        value={c.id}
+                        checked={isSelected}
+                        onChange={() => setSelectedSecretary(c.id)}
+                        className="w-5 h-5 accent-emerald-600"
+                      />
+                      <span className="text-gray-900 font-semibold text-base md:text-lg">
+                        {c.name}
+                      </span>
+                      {isSelected && (
+                        <span className="ml-auto text-emerald-700 bg-emerald-100 text-xs font-bold px-2 py-1 rounded-md">
+                          ✓ Selected
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             </div>
 
-            {error && <div className="error-box mb-4">{error}</div>}
+            {error && (
+              <div className="error-box mb-4 bg-red-50 border border-red-300 text-red-700 p-3 rounded-lg text-sm flex items-center gap-2">
+                <span>⚠️</span>
+                <span>{error}</span>
+              </div>
+            )}
 
             <button
               onClick={handleSubmit}
               disabled={submitting || !selectedPresident || !selectedSecretary || status !== 'open'}
-              className="btn-primary w-full text-xl py-4"
+              className="btn-primary w-full text-lg md:text-xl py-4 rounded-xl font-bold shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {submitting ? 'Submitting...' : '🗳️ Submit My Ballot'}
+              {submitting ? 'Submitting Ballot...' : '🗳️ Submit Official Ballot'}
             </button>
 
             <p className="text-gray-400 text-xs text-center mt-3">
-              Your vote is final and cannot be changed after submission.
+              Vote is final and tamper-proof. Once submitted, selections cannot be changed.
             </p>
           </>
         )}
       </main>
+
+      <Footer footerText={footerText} />
+
+      <BottomTimer
+        status={status}
+        formattedCountdown={formattedCountdown}
+        secondsLeft={secondsLeft}
+        durationMinutes={durationMinutes}
+      />
     </div>
   );
 }

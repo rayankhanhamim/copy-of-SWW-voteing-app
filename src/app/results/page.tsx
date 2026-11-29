@@ -2,6 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useElectionTimer } from '@/hooks/useElectionTimer';
+import Header from '@/components/Header';
+import Footer from '@/components/Footer';
 
 interface CandidateResult {
   id: number;
@@ -24,7 +26,8 @@ function ResultsBar({ pct, color }: { pct: number; color: string }) {
 }
 
 export default function ResultsPage() {
-  const { status, resultsTime, loaded } = useElectionTimer();
+  const { status, resultsTime, loaded, orgName, headerSubtitle, logoSvg, footerText } =
+    useElectionTimer();
   const [results, setResults] = useState<CandidateResult[] | null>(null);
   const [countdown, setCountdown] = useState('');
   const [available, setAvailable] = useState(false);
@@ -76,103 +79,148 @@ export default function ResultsPage() {
 
   if (!loaded) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-800" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-blue-900 text-white py-6">
-        <div className="max-w-4xl mx-auto px-4 text-center">
-          <div className="text-3xl font-bold">🗳️ Committee Election 2027</div>
-          <div className="text-blue-200 text-sm mt-1">Election Results</div>
-        </div>
-      </header>
+    <div className="min-h-screen bg-gray-50 flex flex-col justify-between">
+      <Header orgName={orgName} headerSubtitle={headerSubtitle} logoSvg={logoSvg} />
 
-      <main className="max-w-3xl mx-auto px-4 py-10">
+      <main className="max-w-3xl w-full mx-auto px-4 py-8 md:py-12 flex-1">
         {!available && status === 'open' && (
-          <div className="card text-center border-l-4 border-yellow-400">
-            <div className="text-3xl mb-2">⏳</div>
-            <h2 className="text-xl font-bold text-gray-700 mb-1">Voting is still in progress</h2>
-            <p className="text-gray-500">Results will be published 10 minutes after voting closes.</p>
+          <div className="card bg-white shadow-md rounded-xl p-8 text-center border-l-4 border-amber-400">
+            <div className="text-4xl mb-3">⏳</div>
+            <h2 className="text-2xl font-bold text-gray-800 mb-2">Voting is Still in Progress</h2>
+            <p className="text-gray-600 text-sm max-w-md mx-auto">
+              Ballots are actively being cast. Official tallies will be automatically revealed here
+              10 minutes after voting closes to protect election integrity.
+            </p>
           </div>
         )}
 
         {!available && status === 'closed' && countdown && (
-          <div className="card text-center border-l-4 border-blue-400">
-            <div className="text-3xl mb-2">📊</div>
-            <h2 className="text-xl font-bold text-gray-700 mb-1">Results publishing soon</h2>
-            <div className="text-4xl font-mono font-bold text-blue-800 my-3">{countdown}</div>
-            <p className="text-gray-500 text-sm">Results will be available at {resultsTime?.toLocaleTimeString()}</p>
+          <div className="card bg-white shadow-md rounded-xl p-8 text-center border-l-4 border-blue-500">
+            <div className="text-4xl mb-3">📊</div>
+            <h2 className="text-2xl font-bold text-gray-800 mb-1">Results Publishing Soon</h2>
+            <div className="text-4xl md:text-5xl font-mono font-bold text-blue-900 my-4">
+              {countdown}
+            </div>
+            <p className="text-gray-500 text-xs md:text-sm">
+              Official results will be unlocked at {resultsTime?.toLocaleTimeString()}
+            </p>
           </div>
         )}
 
         {!available && status === 'pending' && (
-          <div className="card text-center">
-            <h2 className="text-xl font-bold text-gray-700">Election has not started yet.</h2>
+          <div className="card bg-white shadow-md rounded-xl p-8 text-center">
+            <div className="text-4xl mb-3">🗳️</div>
+            <h2 className="text-2xl font-bold text-gray-800 mb-2">Election Not Started Yet</h2>
+            <p className="text-gray-500 text-sm">
+              The election has not opened yet. Check back when voting opens.
+            </p>
           </div>
         )}
 
         {available && results && (
           <>
-            <h1 className="text-2xl font-bold text-gray-900 text-center mb-8">Official Results</h1>
+            <div className="text-center mb-8">
+              <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900">
+                Official Election Results
+              </h1>
+              <p className="text-gray-500 text-xs md:text-sm mt-1">
+                Weighted points reflect member voting power. Raw vote counts are shown below each tally.
+              </p>
+            </div>
 
             {/* President Results */}
-            <div className="card mb-6">
-              <h2 className="text-xl font-bold text-blue-900 mb-5 flex items-center gap-2">
-                <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm">President</span>
-              </h2>
+            <div className="card bg-white shadow-md border border-gray-200 rounded-xl p-6 mb-6">
+              <div className="flex items-center justify-between border-b pb-3 mb-5">
+                <h2 className="text-lg md:text-xl font-bold text-gray-900 flex items-center gap-2">
+                  <span className="bg-blue-600 text-white text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded">
+                    Seat 1
+                  </span>
+                  President
+                </h2>
+              </div>
               <div className="space-y-5">
                 {presidents
                   .sort((a, b) => b.weightedVotes - a.weightedVotes)
                   .map((c, i) => (
                     <div key={c.id}>
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {i === 0 && <span className="text-yellow-500 text-xl">🥇</span>}
-                          {i === 1 && <span className="text-gray-400 text-xl">🥈</span>}
-                          {i === 2 && <span className="text-orange-400 text-xl">🥉</span>}
-                          <span className="font-semibold text-gray-900">{c.name}</span>
+                        <div className="flex items-center gap-2.5">
+                          {i === 0 && <span className="text-2xl">🥇</span>}
+                          {i === 1 && <span className="text-2xl">🥈</span>}
+                          {i === 2 && <span className="text-2xl">🥉</span>}
+                          <span className="font-bold text-gray-900 text-base md:text-lg">
+                            {c.name}
+                          </span>
                         </div>
                         <div className="text-right">
-                          <span className="text-lg font-bold text-blue-900">{c.weightedVotes}</span>
-                          <span className="text-gray-400 text-sm ml-1">pts</span>
-                          <span className="text-green-600 font-semibold text-sm ml-2">({c.percentage}%)</span>
+                          <span className="text-lg md:text-xl font-black text-blue-900">
+                            {c.weightedVotes}
+                          </span>
+                          <span className="text-gray-400 text-xs ml-1">pts</span>
+                          <span className="text-emerald-600 font-bold text-sm ml-2">
+                            ({c.percentage}%)
+                          </span>
                         </div>
                       </div>
-                      <ResultsBar pct={c.percentage} color={i === 0 ? 'bg-green-500' : 'bg-blue-300'} />
-                      <div className="text-xs text-gray-400 mt-1">{c.rawVotes} vote(s)</div>
+                      <ResultsBar
+                        pct={c.percentage}
+                        color={i === 0 ? 'bg-emerald-500' : 'bg-blue-400'}
+                      />
+                      <div className="text-xs text-gray-400 mt-1">
+                        {c.rawVotes} total ballot{c.rawVotes === 1 ? '' : 's'}
+                      </div>
                     </div>
                   ))}
               </div>
             </div>
 
             {/* Secretary Results */}
-            <div className="card">
-              <h2 className="text-xl font-bold text-blue-900 mb-5">
-                <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm">Secretary</span>
-              </h2>
+            <div className="card bg-white shadow-md border border-gray-200 rounded-xl p-6 mb-6">
+              <div className="flex items-center justify-between border-b pb-3 mb-5">
+                <h2 className="text-lg md:text-xl font-bold text-gray-900 flex items-center gap-2">
+                  <span className="bg-blue-600 text-white text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded">
+                    Seat 2
+                  </span>
+                  Secretary
+                </h2>
+              </div>
               <div className="space-y-5">
                 {secretaries
                   .sort((a, b) => b.weightedVotes - a.weightedVotes)
                   .map((c, i) => (
                     <div key={c.id}>
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {i === 0 && <span className="text-yellow-500 text-xl">🥇</span>}
-                          {i === 1 && <span className="text-gray-400 text-xl">🥈</span>}
-                          <span className="font-semibold text-gray-900">{c.name}</span>
+                        <div className="flex items-center gap-2.5">
+                          {i === 0 && <span className="text-2xl">🥇</span>}
+                          {i === 1 && <span className="text-2xl">🥈</span>}
+                          <span className="font-bold text-gray-900 text-base md:text-lg">
+                            {c.name}
+                          </span>
                         </div>
                         <div className="text-right">
-                          <span className="text-lg font-bold text-blue-900">{c.weightedVotes}</span>
-                          <span className="text-gray-400 text-sm ml-1">pts</span>
-                          <span className="text-green-600 font-semibold text-sm ml-2">({c.percentage}%)</span>
+                          <span className="text-lg md:text-xl font-black text-blue-900">
+                            {c.weightedVotes}
+                          </span>
+                          <span className="text-gray-400 text-xs ml-1">pts</span>
+                          <span className="text-emerald-600 font-bold text-sm ml-2">
+                            ({c.percentage}%)
+                          </span>
                         </div>
                       </div>
-                      <ResultsBar pct={c.percentage} color={i === 0 ? 'bg-green-500' : 'bg-blue-300'} />
-                      <div className="text-xs text-gray-400 mt-1">{c.rawVotes} vote(s)</div>
+                      <ResultsBar
+                        pct={c.percentage}
+                        color={i === 0 ? 'bg-emerald-500' : 'bg-blue-400'}
+                      />
+                      <div className="text-xs text-gray-400 mt-1">
+                        {c.rawVotes} total ballot{c.rawVotes === 1 ? '' : 's'}
+                      </div>
                     </div>
                   ))}
               </div>
@@ -180,10 +228,10 @@ export default function ResultsPage() {
           </>
         )}
 
-        {fetchError && (
-          <div className="error-box mt-4">{fetchError}</div>
-        )}
+        {fetchError && <div className="error-box mt-4">{fetchError}</div>}
       </main>
+
+      <Footer footerText={footerText} />
     </div>
   );
 }

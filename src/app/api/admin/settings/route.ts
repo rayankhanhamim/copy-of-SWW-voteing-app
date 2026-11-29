@@ -24,7 +24,15 @@ export async function POST(req: NextRequest) {
     const isAdmin = await getAdminSession();
     if (!isAdmin) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
 
-    const { startTime, durationMinutes, resultsDelayMin } = await req.json();
+    const {
+      startTime,
+      durationMinutes,
+      resultsDelayMin,
+      orgName,
+      headerSubtitle,
+      logoSvg,
+      footerText,
+    } = await req.json();
 
     if (!startTime) {
       return NextResponse.json({ error: 'startTime is required.' }, { status: 400 });
@@ -36,12 +44,20 @@ export async function POST(req: NextRequest) {
         startTime: new Date(startTime),
         durationMinutes: durationMinutes ? Number(durationMinutes) : 30,
         resultsDelayMin: resultsDelayMin ? Number(resultsDelayMin) : 10,
+        orgName: orgName !== undefined ? orgName : 'Committee Election 2027',
+        headerSubtitle: headerSubtitle !== undefined ? headerSubtitle : 'Official Voting Portal',
+        logoSvg: logoSvg !== undefined ? logoSvg : null,
+        footerText: footerText !== undefined ? footerText : '© 2027 Organization Committee. All rights reserved.',
       },
       create: {
         id: 1,
         startTime: new Date(startTime),
         durationMinutes: durationMinutes ? Number(durationMinutes) : 30,
         resultsDelayMin: resultsDelayMin ? Number(resultsDelayMin) : 10,
+        orgName: orgName || 'Committee Election 2027',
+        headerSubtitle: headerSubtitle || 'Official Voting Portal',
+        logoSvg: logoSvg || null,
+        footerText: footerText || '© 2027 Organization Committee. All rights reserved.',
       },
     });
 

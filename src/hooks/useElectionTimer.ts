@@ -13,6 +13,11 @@ export interface ElectionTimerResult {
   endTime: Date | null;
   resultsTime: Date | null;
   loaded: boolean;
+  orgName: string;
+  headerSubtitle: string;
+  logoSvg: string | null;
+  footerText: string;
+  durationMinutes: number;
 }
 
 function formatTime(seconds: number): string {
@@ -32,6 +37,11 @@ export function useElectionTimer(): ElectionTimerResult {
   const [startTime, setStartTime] = useState<Date | null>(null);
   const [endTime, setEndTime] = useState<Date | null>(null);
   const [resultsTime, setResultsTime] = useState<Date | null>(null);
+  const [orgName, setOrgName] = useState('Committee Election 2027');
+  const [headerSubtitle, setHeaderSubtitle] = useState('Official Voting Portal');
+  const [logoSvg, setLogoSvg] = useState<string | null>(null);
+  const [footerText, setFooterText] = useState('© 2027 Organization Committee. All rights reserved.');
+  const [durationMinutes, setDurationMinutes] = useState(30);
   const [tick, setTick] = useState(0);
 
   const fetchStatus = useCallback(async () => {
@@ -47,6 +57,11 @@ export function useElectionTimer(): ElectionTimerResult {
       if (data.startTime) setStartTime(new Date(data.startTime));
       if (data.endTime) setEndTime(new Date(data.endTime));
       if (data.resultsTime) setResultsTime(new Date(data.resultsTime));
+      if (data.orgName) setOrgName(data.orgName);
+      if (data.headerSubtitle) setHeaderSubtitle(data.headerSubtitle);
+      if (data.logoSvg !== undefined) setLogoSvg(data.logoSvg);
+      if (data.footerText) setFooterText(data.footerText);
+      if (data.durationMinutes) setDurationMinutes(data.durationMinutes);
       setLoaded(true);
     } catch {
       // silent
@@ -100,5 +115,10 @@ export function useElectionTimer(): ElectionTimerResult {
     endTime,
     resultsTime,
     loaded,
+    orgName,
+    headerSubtitle,
+    logoSvg,
+    footerText,
+    durationMinutes,
   };
 }
