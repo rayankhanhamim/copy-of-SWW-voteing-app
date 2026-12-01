@@ -2,6 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  DEFAULT_VOTING_URL,
+  formatWhatsAppMessage,
+  buildWaMeUrl,
+} from '@/lib/whatsapp';
 
 interface CandidateResult {
   id: number;
@@ -15,7 +20,12 @@ interface CandidateResult {
 interface Member {
   id: number;
   memberId: string;
+  name: string | null;
+  whatsapp: string | null;
+  code: string;
   weight: number;
+  codeSent: boolean;
+  codeSentAt: string | null;
   hasVoted: boolean;
   votedAt: string | null;
   createdAt: string;
@@ -31,7 +41,7 @@ interface Settings {
   footerText?: string;
 }
 
-type Tab = 'results' | 'voters' | 'add-voter' | 'branding' | 'settings' | 'reset';
+type Tab = 'results' | 'voters' | 'add-voter' | 'whatsapp' | 'branding' | 'settings' | 'reset';
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -46,10 +56,16 @@ export default function AdminDashboard() {
   const [err, setErr] = useState('');
 
   // Add voter form
+  const [newName, setNewName] = useState('');
+  const [newWhatsapp, setNewWhatsapp] = useState('');
   const [newMemberId, setNewMemberId] = useState('');
   const [newCode, setNewCode] = useState('');
   const [newWeight, setNewWeight] = useState('1');
   const [bulkCsv, setBulkCsv] = useState('');
+
+  // WhatsApp tab state
+  const [votingUrl, setVotingUrl] = useState(DEFAULT_VOTING_URL);
+  const [showCodes, setShowCodes] = useState(false);
 
   // Settings & Timing form
   const [startTimeInput, setStartTimeInput] = useState('');
@@ -154,16 +170,33 @@ export default function AdminDashboard() {
     }
   };
 
+  const generateRandomCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 5; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    setNewCode(out);
+  };
+
   const handleAddVoter = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       const res = await fetch('/api/admin/voters', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ memberId: newMemberId, code: newCode, weight: Number(newWeight) }),
+        body: JSON.stringify({
+          name: newName,
+          whatsapp: newWhatsapp,
+          memberId: newMemberId,
+          code: newCode,
+          weight: Number(newWeight),
+        }),
       });
       if (res.ok) {
         flash('Voter added successfully!');
+        setNewName('');
+        setNewWhatsapp('');
         setNewMemberId('');
         setNewCode('');
         setNewWeight('1');
@@ -174,6 +207,42 @@ export default function AdminDashboard() {
       }
     } catch {
       flash('Network error', true);
+    }
+  };
+
+  const handleMarkSent = async (memberId: string, codeSent: boolean) => {
+    try {
+      const res = await fetch('/api/admin/voters', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId, codeSent }),
+      });
+      if (res.ok) {
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.memberId === memberId
+              ? { ...m, codeSent, codeSentAt: codeSent ? new Date().toISOString() : null }
+              : m
+          )
+        );
+      }
+    } catch {
+      flash('Failed to update sent status', true);
+    }
+  };
+
+  const handleCopyMessage = async (m: Member) => {
+    const text = formatWhatsAppMessage({
+      name: m.name,
+      memberId: m.memberId,
+      code: m.code,
+      url: votingUrl,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      flash(`Copied message for ${m.name || m.memberId}!`);
+    } catch {
+      flash('Could not copy to clipboard', true);
     }
   };
 
@@ -236,6 +305,7 @@ export default function AdminDashboard() {
     { id: 'results', label: '📊 Results' },
     { id: 'voters', label: '👥 Voters' },
     { id: 'add-voter', label: '➕ Add Voters' },
+    { id: 'whatsapp', label: '💬 WhatsApp Messages' },
     { id: 'branding', label: '🎨 Header & Logo' },
     { id: 'settings', label: '⏱️ Election Time' },
     { id: 'reset', label: '🧹 Testing & Reset' },
@@ -425,30 +495,57 @@ export default function AdminDashboard() {
             {/* Tab 2: Voters */}
             {tab === 'voters' && (
               <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                <div className="flex justify-between items-center mb-4">
+                <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
                   <div>
                     <h2 className="text-lg font-bold text-gray-900">Voter Registry ({members.length})</h2>
                     <p className="text-xs text-gray-500">All registered voting members and their participation status</p>
                   </div>
-                  <button onClick={handleExport} className="btn-secondary text-xs py-2 px-3">
-                    Export CSV
-                  </button>
+                  <div className="flex gap-2 items-center">
+                    <button
+                      onClick={() => setShowCodes((v) => !v)}
+                      className="btn-secondary text-xs py-2 px-3"
+                    >
+                      {showCodes ? 'Hide Codes' : 'Show Codes'}
+                    </button>
+                    <button onClick={handleExport} className="btn-secondary text-xs py-2 px-3">
+                      Export CSV
+                    </button>
+                  </div>
                 </div>
                 <table className="w-full text-xs md:text-sm">
                   <thead>
                     <tr className="border-b bg-gray-50">
+                      <th className="text-left py-3 px-3 text-gray-600">Name</th>
+                      <th className="text-left py-3 px-3 text-gray-600">WhatsApp</th>
                       <th className="text-left py-3 px-3 text-gray-600">Member ID</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Vote Weight</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Code</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Weight</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Code Sent</th>
                       <th className="text-left py-3 px-3 text-gray-600">Voting Status</th>
                       <th className="text-left py-3 px-3 text-gray-600">Voted At</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Added Date</th>
                     </tr>
                   </thead>
                   <tbody>
                     {members.map((m) => (
                       <tr key={m.id} className="border-b hover:bg-gray-50">
+                        <td className="py-3 px-3 font-medium text-gray-900">{m.name || '—'}</td>
+                        <td className="py-3 px-3 font-mono text-gray-600 text-xs">{m.whatsapp || '—'}</td>
                         <td className="py-3 px-3 font-mono font-bold text-gray-900">{m.memberId}</td>
+                        <td className="py-3 px-3 font-mono text-xs text-gray-700">
+                          {showCodes ? m.code : '•••••'}
+                        </td>
                         <td className="py-3 px-3 font-semibold text-blue-900">{m.weight}×</td>
+                        <td className="py-3 px-3">
+                          {m.codeSent ? (
+                            <span className="bg-blue-100 text-blue-800 px-2.5 py-1 rounded-full text-xs font-semibold">
+                              ✓ Sent
+                            </span>
+                          ) : (
+                            <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full text-xs font-semibold">
+                              Not Sent
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3 px-3">
                           {m.hasVoted ? (
                             <span className="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-xs font-semibold">
@@ -463,16 +560,13 @@ export default function AdminDashboard() {
                         <td className="py-3 px-3 text-gray-500 text-xs">
                           {m.votedAt ? new Date(m.votedAt).toLocaleString() : '—'}
                         </td>
-                        <td className="py-3 px-3 text-gray-400 text-xs">
-                          {new Date(m.createdAt).toLocaleDateString()}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 {members.length === 0 && (
                   <div className="text-center py-10 text-gray-400 text-sm">
-                    No members registered yet. Use the "Add Voters" tab to add your members.
+                    No members registered yet. Use the &quot;Add Voters&quot; tab to add your members.
                   </div>
                 )}
               </div>
@@ -484,31 +578,64 @@ export default function AdminDashboard() {
                 <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
                   <h2 className="text-lg font-bold text-gray-900 mb-2">Add Single Voter</h2>
                   <p className="text-xs text-gray-500 mb-4">
-                    Register an individual member with their ID, secret code, and voting power.
+                    Register an individual member with their WhatsApp number, Name, Member ID, Unique Code, and Weight.
                   </p>
                   <form onSubmit={handleAddVoter} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        WhatsApp Number
+                      </label>
+                      <input
+                        className="input-field font-mono"
+                        value={newWhatsapp}
+                        onChange={(e) => setNewWhatsapp(e.target.value)}
+                        required
+                        placeholder="e.g. +8801712345678"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Member Name
+                      </label>
+                      <input
+                        className="input-field"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        required
+                        placeholder="e.g. Mahmudur Rahman Mahi"
+                      />
+                    </div>
                     <div>
                       <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
                         Member ID
                       </label>
                       <input
-                        className="input-field"
+                        className="input-field font-mono"
                         value={newMemberId}
                         onChange={(e) => setNewMemberId(e.target.value)}
                         required
-                        placeholder="e.g. M-101"
+                        placeholder="e.g. SWW-940"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
-                        Unique 5-Digit Code
-                      </label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold uppercase text-gray-600">
+                          Unique 5-Char Code
+                        </label>
+                        <button
+                          type="button"
+                          onClick={generateRandomCode}
+                          className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
+                        >
+                          🎲 Generate Random
+                        </button>
+                      </div>
                       <input
                         className="input-field font-mono uppercase"
                         value={newCode}
                         onChange={(e) => setNewCode(e.target.value)}
                         required
-                        placeholder="e.g. 7K9X2"
+                        placeholder="e.g. MDD4V"
                       />
                     </div>
                     <div>
@@ -534,22 +661,174 @@ export default function AdminDashboard() {
                 </div>
 
                 <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                  <h2 className="text-lg font-bold text-gray-900 mb-2">Bulk Import (CSV)</h2>
+                  <h2 className="text-lg font-bold text-gray-900 mb-2">Bulk Import (CSV / Excel Paste)</h2>
                   <p className="text-xs text-gray-500 mb-3">
-                    Paste multiple members at once. Format: <code className="bg-gray-100 px-1 py-0.5 rounded text-blue-700">MemberID,UniqueCode,Weight</code> (one per line).
+                    Paste directly from Excel / Google Sheets or CSV. Format:{' '}
+                    <code className="bg-gray-100 px-1 py-0.5 rounded text-blue-700">
+                      WhatsApp, Name, Member ID, Unique Code, Weight
+                    </code>{' '}
+                    (Weight is optional, defaults to 1).
                   </p>
                   <form onSubmit={handleBulkImport} className="space-y-4">
                     <textarea
-                      className="input-field font-mono text-xs h-48 resize-none"
+                      className="input-field font-mono text-xs h-64 resize-none"
                       value={bulkCsv}
                       onChange={(e) => setBulkCsv(e.target.value)}
-                      placeholder={"M-101,7K9X2,1\nM-102,B4R8Q,2\nM-103,9L2M5,1\nM-104,P1X7W,3"}
+                      placeholder={
+                        "8801711111111,Mahmudur Rahman Mahi,SWW-940,MDD4V,1\n8801722222222,Ayesha Siddiqua,SWW-941,K9P2M,2"
+                      }
                       required
                     />
                     <button type="submit" className="btn-primary w-full py-2.5 rounded-lg font-bold">
-                      Import CSV List
+                      Import Member List
                     </button>
                   </form>
+                </div>
+              </div>
+            )}
+
+            {/* Tab: WhatsApp Messages */}
+            {tab === 'whatsapp' && (
+              <div className="space-y-6">
+                <div className="grid lg:grid-cols-2 gap-6">
+                  <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                    <h2 className="text-lg font-bold text-gray-900 mb-2">
+                      💬 WhatsApp Message Settings
+                    </h2>
+                    <p className="text-xs text-gray-500 mb-4">
+                      Verify the voting portal URL included in every member&apos;s WhatsApp message.
+                    </p>
+                    <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                      Voting Portal URL
+                    </label>
+                    <input
+                      type="url"
+                      className="input-field text-sm font-mono mb-4"
+                      value={votingUrl}
+                      onChange={(e) => setVotingUrl(e.target.value)}
+                      placeholder="https://sww-voting-app.vercel.app/"
+                    />
+                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-xs text-blue-900 space-y-1.5">
+                      <div className="font-bold">⏱️ 1-Hour-Before Automation</div>
+                      <p>
+                        All registered members with their WhatsApp number, Name, Member ID, and Unique Code are stored in the database.
+                      </p>
+                      <p>
+                        You can send messages individually right here using <strong>Send on WhatsApp</strong>, or run the 1-hour-before auto-sender script from your computer (which sends automatically and marks each member as <strong>Sent</strong>).
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                    <h2 className="text-lg font-bold text-gray-900 mb-2">
+                      Message Format Preview
+                    </h2>
+                    <p className="text-xs text-gray-500 mb-3">
+                      Exact WhatsApp message that will be delivered to each member:
+                    </p>
+                    <pre className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs font-sans whitespace-pre-wrap text-gray-800 leading-relaxed">
+                      {formatWhatsAppMessage({
+                        name: members[0]?.name || 'Mahmudur Rahman Mahi',
+                        memberId: members[0]?.memberId || 'SWW-940',
+                        code: members[0]?.code || 'MDD4V',
+                        url: votingUrl,
+                      })}
+                    </pre>
+                  </div>
+                </div>
+
+                <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+                  <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-gray-900">
+                        Member Message Queue ({members.filter((m) => m.codeSent).length}/{members.length} Sent)
+                      </h2>
+                      <p className="text-xs text-gray-500">
+                        Click &quot;Send on WhatsApp&quot; to open pre-filled WhatsApp Web/App for any member, or copy the message.
+                      </p>
+                    </div>
+                  </div>
+
+                  <table className="w-full text-xs md:text-sm">
+                    <thead>
+                      <tr className="border-b bg-gray-50">
+                        <th className="text-left py-3 px-3 text-gray-600">Name</th>
+                        <th className="text-left py-3 px-3 text-gray-600">WhatsApp</th>
+                        <th className="text-left py-3 px-3 text-gray-600">Member ID</th>
+                        <th className="text-left py-3 px-3 text-gray-600">Status</th>
+                        <th className="text-right py-3 px-3 text-gray-600">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {members.map((m) => {
+                        const msgText = formatWhatsAppMessage({
+                          name: m.name,
+                          memberId: m.memberId,
+                          code: m.code,
+                          url: votingUrl,
+                        });
+                        const waUrl = m.whatsapp ? buildWaMeUrl(m.whatsapp, msgText) : null;
+                        return (
+                          <tr key={m.id} className="border-b hover:bg-gray-50">
+                            <td className="py-3 px-3 font-semibold text-gray-900">
+                              {m.name || '—'}
+                            </td>
+                            <td className="py-3 px-3 font-mono text-gray-600 text-xs">
+                              {m.whatsapp || <span className="text-red-500">Missing number</span>}
+                            </td>
+                            <td className="py-3 px-3 font-mono font-bold text-gray-800">
+                              {m.memberId}
+                            </td>
+                            <td className="py-3 px-3">
+                              {m.codeSent ? (
+                                <span className="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full text-xs font-semibold">
+                                  ✓ Sent
+                                </span>
+                              ) : (
+                                <span className="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full text-xs font-semibold">
+                                  Queued
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <div className="flex justify-end gap-2 flex-wrap">
+                                {waUrl && (
+                                  <a
+                                    href={waUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={() => handleMarkSent(m.memberId, true)}
+                                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors"
+                                  >
+                                    Send on WhatsApp ↗
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyMessage(m)}
+                                  className="bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors"
+                                >
+                                  Copy
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkSent(m.memberId, !m.codeSent)}
+                                  className="text-xs text-blue-600 hover:text-blue-800 font-medium px-2 py-1"
+                                >
+                                  {m.codeSent ? 'Reset' : 'Mark Sent'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  {members.length === 0 && (
+                    <div className="text-center py-10 text-gray-400 text-sm">
+                      No members registered yet. Add members in &quot;Add Voters&quot; first.
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -4,6 +4,14 @@ import { getAdminSession } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
+function csvEscape(val: string | number | null | undefined): string {
+  const s = val === null || val === undefined ? '' : String(val);
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const isAdmin = await getAdminSession();
@@ -19,15 +27,22 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    // Build CSV
     const rows: string[] = [];
 
     // Section 1: Voter list
     rows.push('=== VOTER LIST ===');
-    rows.push('Member ID,Weight,Has Voted,Voted At');
+    rows.push('Name,WhatsApp,Member ID,Weight,Code Sent,Has Voted,Voted At');
     for (const m of members) {
       rows.push(
-        `${m.memberId},${m.weight},${m.hasVoted ? 'Yes' : 'No'},${m.votedAt ? m.votedAt.toISOString() : ''}`
+        [
+          csvEscape(m.name || ''),
+          csvEscape(m.whatsapp || ''),
+          csvEscape(m.memberId),
+          csvEscape(m.weight),
+          csvEscape(m.codeSent ? 'Yes' : 'No'),
+          csvEscape(m.hasVoted ? 'Yes' : 'No'),
+          csvEscape(m.votedAt ? m.votedAt.toISOString() : ''),
+        ].join(',')
       );
     }
 
@@ -48,7 +63,15 @@ export async function GET(req: NextRequest) {
       const pct = totalByPosition[c.position]
         ? Math.round((weighted / totalByPosition[c.position]) * 100)
         : 0;
-      rows.push(`${c.position},${c.name},${c.votes.length},${weighted},${pct}%`);
+      rows.push(
+        [
+          csvEscape(c.position),
+          csvEscape(c.name),
+          csvEscape(c.votes.length),
+          csvEscape(weighted),
+          csvEscape(`${pct}%`),
+        ].join(',')
+      );
     }
 
     const csvContent = rows.join('\n');

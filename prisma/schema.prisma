@@ -25,14 +25,18 @@ model ElectionSettings {
 }
 
 model Member {
-  id        Int       @id @default(autoincrement())
-  memberId  String    @unique @map("member_id")
-  code      String
-  weight    Int       @default(1)
-  hasVoted  Boolean   @default(false) @map("has_voted")
-  votedAt   DateTime? @map("voted_at")
-  votes     Vote[]
-  createdAt DateTime  @default(now()) @map("created_at")
+  id         Int       @id @default(autoincrement())
+  memberId   String    @unique @map("member_id")
+  name       String?
+  whatsapp   String?
+  code       String
+  weight     Int       @default(1)
+  codeSent   Boolean   @default(false) @map("code_sent")
+  codeSentAt DateTime? @map("code_sent_at")
+  hasVoted   Boolean   @default(false) @map("has_voted")
+  votedAt    DateTime? @map("voted_at")
+  votes      Vote[]
+  createdAt  DateTime  @default(now()) @map("created_at")
 
   @@map("members")
 }
