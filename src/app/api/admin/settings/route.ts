@@ -5,7 +5,7 @@ import { getAdminSession } from '@/lib/auth';
 export const dynamic = 'force-dynamic';
 
 // GET /api/admin/settings
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     const isAdmin = await getAdminSession();
     if (!isAdmin) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
@@ -18,46 +18,45 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/admin/settings
+// POST /api/admin/settings — supports partial updates from Timing, Branding, or WhatsApp tabs
 export async function POST(req: NextRequest) {
   try {
     const isAdmin = await getAdminSession();
     if (!isAdmin) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
 
-    const {
-      startTime,
-      durationMinutes,
-      resultsDelayMin,
-      orgName,
-      headerSubtitle,
-      logoSvg,
-      footerText,
-    } = await req.json();
+    const body = await req.json();
+    const existing = await prisma.electionSettings.findUnique({ where: { id: 1 } });
 
-    if (!startTime) {
-      return NextResponse.json({ error: 'startTime is required.' }, { status: 400 });
+    const fallbackStartTime = existing?.startTime ?? new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const startTime = body.startTime ? new Date(body.startTime) : fallbackStartTime;
+
+    const updateData: Record<string, unknown> = {};
+    if (body.startTime !== undefined) updateData.startTime = startTime;
+    if (body.durationMinutes !== undefined) updateData.durationMinutes = Number(body.durationMinutes) || 30;
+    if (body.resultsDelayMin !== undefined) updateData.resultsDelayMin = Number(body.resultsDelayMin) ?? 10;
+    if (body.orgName !== undefined) updateData.orgName = body.orgName;
+    if (body.headerSubtitle !== undefined) updateData.headerSubtitle = body.headerSubtitle;
+    if (body.logoSvg !== undefined) updateData.logoSvg = body.logoSvg || null;
+    if (body.footerText !== undefined) updateData.footerText = body.footerText;
+    if (body.votingUrl !== undefined) updateData.votingUrl = body.votingUrl?.trim() || null;
+    if (body.whatsappMessageTemplate !== undefined) {
+      updateData.whatsappMessageTemplate = body.whatsappMessageTemplate?.trim() || null;
     }
 
     const settings = await prisma.electionSettings.upsert({
       where: { id: 1 },
-      update: {
-        startTime: new Date(startTime),
-        durationMinutes: durationMinutes ? Number(durationMinutes) : 30,
-        resultsDelayMin: resultsDelayMin ? Number(resultsDelayMin) : 10,
-        orgName: orgName !== undefined ? orgName : 'Committee Election 2027',
-        headerSubtitle: headerSubtitle !== undefined ? headerSubtitle : 'Official Voting Portal',
-        logoSvg: logoSvg !== undefined ? logoSvg : null,
-        footerText: footerText !== undefined ? footerText : '© 2027 Organization Committee. All rights reserved.',
-      },
+      update: updateData,
       create: {
         id: 1,
-        startTime: new Date(startTime),
-        durationMinutes: durationMinutes ? Number(durationMinutes) : 30,
-        resultsDelayMin: resultsDelayMin ? Number(resultsDelayMin) : 10,
-        orgName: orgName || 'Committee Election 2027',
-        headerSubtitle: headerSubtitle || 'Official Voting Portal',
-        logoSvg: logoSvg || null,
-        footerText: footerText || '© 2027 Organization Committee. All rights reserved.',
+        startTime,
+        durationMinutes: body.durationMinutes !== undefined ? Number(body.durationMinutes) : 30,
+        resultsDelayMin: body.resultsDelayMin !== undefined ? Number(body.resultsDelayMin) : 10,
+        orgName: body.orgName || 'Committee Election 2027',
+        headerSubtitle: body.headerSubtitle || 'Official Voting Portal',
+        logoSvg: body.logoSvg || null,
+        footerText: body.footerText || '© 2027 Organization Committee. All rights reserved.',
+        votingUrl: body.votingUrl?.trim() || null,
+        whatsappMessageTemplate: body.whatsappMessageTemplate?.trim() || null,
       },
     });
 

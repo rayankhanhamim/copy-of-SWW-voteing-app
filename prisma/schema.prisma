@@ -11,15 +11,17 @@ datasource db {
 }
 
 model ElectionSettings {
-  id              Int      @id @default(1)
-  startTime       DateTime @map("start_time")
-  durationMinutes Int      @default(30) @map("duration_minutes")
-  resultsDelayMin Int      @default(10) @map("results_delay_minutes")
-  orgName         String   @default("Committee Election 2027") @map("org_name")
-  headerSubtitle  String   @default("Official Voting Portal") @map("header_subtitle")
-  logoSvg         String?  @db.Text @map("logo_svg")
-  footerText      String   @default("© 2027 Organization Committee. All rights reserved.") @map("footer_text")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  id                      Int      @id @default(1)
+  startTime               DateTime @map("start_time")
+  durationMinutes         Int      @default(30) @map("duration_minutes")
+  resultsDelayMin         Int      @default(10) @map("results_delay_minutes")
+  orgName                 String   @default("Committee Election 2027") @map("org_name")
+  headerSubtitle          String   @default("Official Voting Portal") @map("header_subtitle")
+  logoSvg                 String?  @db.Text @map("logo_svg")
+  footerText              String   @default("© 2027 Organization Committee. All rights reserved.") @map("footer_text")
+  votingUrl               String?  @map("voting_url")
+  whatsappMessageTemplate String?  @db.Text @map("whatsapp_message_template")
+  updatedAt               DateTime @updatedAt @map("updated_at")
 
   @@map("election_settings")
 }
@@ -29,7 +31,7 @@ model Member {
   memberId   String    @unique @map("member_id")
   name       String?
   whatsapp   String?
-  code       String
+  code       String    @unique
   weight     Int       @default(1)
   codeSent   Boolean   @default(false) @map("code_sent")
   codeSentAt DateTime? @map("code_sent_at")
@@ -42,9 +44,10 @@ model Member {
 }
 
 model Candidate {
-  id       Int    @id @default(autoincrement())
+  id       Int     @id @default(autoincrement())
   name     String
   position String
+  imageUrl String? @db.Text @map("image_url")
   votes    Vote[]
 
   @@map("candidates")

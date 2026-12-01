@@ -4,11 +4,13 @@ import { useState, useEffect } from 'react';
 import { useElectionTimer } from '@/hooks/useElectionTimer';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
+import CandidateAvatar from '@/components/CandidateAvatar';
 
 interface CandidateResult {
   id: number;
   name: string;
   position: string;
+  imageUrl?: string | null;
   rawVotes: number;
   weightedVotes: number;
   percentage: number;
@@ -155,6 +157,7 @@ export default function ResultsPage() {
                           {i === 0 && <span className="text-2xl">🥇</span>}
                           {i === 1 && <span className="text-2xl">🥈</span>}
                           {i === 2 && <span className="text-2xl">🥉</span>}
+                          <CandidateAvatar name={c.name} imageUrl={c.imageUrl} size="sm" />
                           <span className="font-bold text-gray-900 text-base md:text-lg">
                             {c.name}
                           </span>
@@ -200,6 +203,7 @@ export default function ResultsPage() {
                         <div className="flex items-center gap-2.5">
                           {i === 0 && <span className="text-2xl">🥇</span>}
                           {i === 1 && <span className="text-2xl">🥈</span>}
+                          <CandidateAvatar name={c.name} imageUrl={c.imageUrl} size="sm" />
                           <span className="font-bold text-gray-900 text-base md:text-lg">
                             {c.name}
                           </span>

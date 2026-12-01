@@ -6,11 +6,13 @@ import { useElectionTimer } from '@/hooks/useElectionTimer';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import BottomTimer from '@/components/BottomTimer';
+import CandidateAvatar from '@/components/CandidateAvatar';
 
 interface Candidate {
   id: number;
   name: string;
   position: string;
+  imageUrl?: string | null;
 }
 
 export default function VotePage() {
@@ -198,6 +200,7 @@ export default function VotePage() {
                         onChange={() => setSelectedPresident(c.id)}
                         className="w-5 h-5 accent-emerald-600"
                       />
+                      <CandidateAvatar name={c.name} imageUrl={c.imageUrl} size="md" />
                       <span className="text-gray-900 font-semibold text-base md:text-lg">
                         {c.name}
                       </span>
@@ -244,6 +247,7 @@ export default function VotePage() {
                         onChange={() => setSelectedSecretary(c.id)}
                         className="w-5 h-5 accent-emerald-600"
                       />
+                      <CandidateAvatar name={c.name} imageUrl={c.imageUrl} size="md" />
                       <span className="text-gray-900 font-semibold text-base md:text-lg">
                         {c.name}
                       </span>

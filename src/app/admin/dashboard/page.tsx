@@ -4,17 +4,29 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   DEFAULT_VOTING_URL,
+  DEFAULT_WHATSAPP_TEMPLATE,
   formatWhatsAppMessage,
   buildWaMeUrl,
 } from '@/lib/whatsapp';
+import { compressImageFile } from '@/lib/imageUpload';
+import CandidateAvatar from '@/components/CandidateAvatar';
 
 interface CandidateResult {
   id: number;
   name: string;
   position: string;
+  imageUrl?: string | null;
   rawVotes: number;
   weightedVotes: number;
   percentage: number;
+}
+
+interface CandidateItem {
+  id: number;
+  name: string;
+  position: 'president' | 'secretary';
+  imageUrl?: string | null;
+  voteCount: number;
 }
 
 interface Member {
@@ -39,9 +51,11 @@ interface Settings {
   headerSubtitle?: string;
   logoSvg?: string | null;
   footerText?: string;
+  votingUrl?: string | null;
+  whatsappMessageTemplate?: string | null;
 }
 
-type Tab = 'results' | 'voters' | 'add-voter' | 'whatsapp' | 'branding' | 'settings' | 'reset';
+type Tab = 'results' | 'candidates' | 'voters' | 'add-voter' | 'whatsapp' | 'branding' | 'settings' | 'reset';
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -55,6 +69,16 @@ export default function AdminDashboard() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
+  // Candidates management
+  const [candidatesList, setCandidatesList] = useState<CandidateItem[]>([]);
+  const [newCandName, setNewCandName] = useState('');
+  const [newCandPosition, setNewCandPosition] = useState<'president' | 'secretary'>('president');
+  const [newCandImage, setNewCandImage] = useState<string>('');
+  const [editingCandId, setEditingCandId] = useState<number | null>(null);
+  const [editCandName, setEditCandName] = useState('');
+  const [editCandPosition, setEditCandPosition] = useState<'president' | 'secretary'>('president');
+  const [editCandImage, setEditCandImage] = useState<string>('');
+
   // Add voter form
   const [newName, setNewName] = useState('');
   const [newWhatsapp, setNewWhatsapp] = useState('');
@@ -62,9 +86,11 @@ export default function AdminDashboard() {
   const [newCode, setNewCode] = useState('');
   const [newWeight, setNewWeight] = useState('1');
   const [bulkCsv, setBulkCsv] = useState('');
+  const [autoGenBulkCodes, setAutoGenBulkCodes] = useState(true);
 
   // WhatsApp tab state
   const [votingUrl, setVotingUrl] = useState(DEFAULT_VOTING_URL);
+  const [whatsappTemplate, setWhatsappTemplate] = useState(DEFAULT_WHATSAPP_TEMPLATE);
   const [showCodes, setShowCodes] = useState(false);
 
   // Settings & Timing form
@@ -94,10 +120,11 @@ export default function AdminDashboard() {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [resRes, votersRes, settingsRes] = await Promise.all([
+      const [resRes, votersRes, settingsRes, candRes] = await Promise.all([
         fetch('/api/admin/results'),
         fetch('/api/admin/voters'),
         fetch('/api/admin/settings'),
+        fetch('/api/admin/candidates'),
       ]);
 
       if (resRes.status === 401) {
@@ -115,6 +142,10 @@ export default function AdminDashboard() {
         const d = await votersRes.json();
         setMembers(d.members);
       }
+      if (candRes.ok) {
+        const d = await candRes.json();
+        setCandidatesList(d.candidates || []);
+      }
       if (settingsRes.ok) {
         const d = await settingsRes.json();
         if (d.settings) {
@@ -131,6 +162,10 @@ export default function AdminDashboard() {
           if (d.settings.headerSubtitle) setHeaderSubtitleInput(d.settings.headerSubtitle);
           if (d.settings.logoSvg) setLogoSvgInput(d.settings.logoSvg);
           if (d.settings.footerText) setFooterTextInput(d.settings.footerText);
+          if (d.settings.votingUrl) setVotingUrl(d.settings.votingUrl);
+          if (d.settings.whatsappMessageTemplate) {
+            setWhatsappTemplate(d.settings.whatsappMessageTemplate);
+          }
         }
       }
     } finally {
@@ -145,18 +180,21 @@ export default function AdminDashboard() {
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const payload: Record<string, unknown> = {
+        durationMinutes: Number(durationInput),
+        resultsDelayMin: Number(delayInput),
+        orgName: orgNameInput,
+        headerSubtitle: headerSubtitleInput,
+        logoSvg: logoSvgInput.trim() || null,
+        footerText: footerTextInput,
+      };
+      if (startTimeInput) {
+        payload.startTime = new Date(startTimeInput).toISOString();
+      }
       const res = await fetch('/api/admin/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          startTime: new Date(startTimeInput).toISOString(),
-          durationMinutes: Number(durationInput),
-          resultsDelayMin: Number(delayInput),
-          orgName: orgNameInput,
-          headerSubtitle: headerSubtitleInput,
-          logoSvg: logoSvgInput.trim() || null,
-          footerText: footerTextInput,
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         flash('Settings and Branding successfully updated!');
@@ -170,13 +208,118 @@ export default function AdminDashboard() {
     }
   };
 
-  const generateRandomCode = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let out = '';
-    for (let i = 0; i < 5; i++) {
-      out += chars.charAt(Math.floor(Math.random() * chars.length));
+  const handleSaveWhatsAppTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          votingUrl: votingUrl.trim() || DEFAULT_VOTING_URL,
+          whatsappMessageTemplate: whatsappTemplate,
+        }),
+      });
+      if (res.ok) {
+        flash('WhatsApp message template saved! Both dashboard and auto-sender will use it.');
+        fetchAll();
+      } else {
+        const d = await res.json();
+        flash(d.error || 'Failed to save template', true);
+      }
+    } catch {
+      flash('Network error while saving template', true);
     }
-    setNewCode(out);
+  };
+
+  const handleAddCandidate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/admin/candidates', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newCandName,
+          position: newCandPosition,
+          imageUrl: newCandImage || null,
+        }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        flash(`Candidate "${d.candidate.name}" added!`);
+        setNewCandName('');
+        setNewCandImage('');
+        fetchAll();
+      } else {
+        flash(d.error || 'Failed to add candidate', true);
+      }
+    } catch {
+      flash('Network error adding candidate', true);
+    }
+  };
+
+  const startEditCandidate = (c: CandidateItem) => {
+    setEditingCandId(c.id);
+    setEditCandName(c.name);
+    setEditCandPosition(c.position);
+    setEditCandImage(c.imageUrl || '');
+  };
+
+  const handleUpdateCandidate = async (id: number) => {
+    try {
+      const res = await fetch('/api/admin/candidates', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          name: editCandName,
+          position: editCandPosition,
+          imageUrl: editCandImage || null,
+        }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        flash(`Candidate updated to "${d.candidate.name}"!`);
+        setEditingCandId(null);
+        fetchAll();
+      } else {
+        flash(d.error || 'Failed to update candidate', true);
+      }
+    } catch {
+      flash('Network error updating candidate', true);
+    }
+  };
+
+  const handleDeleteCandidate = async (c: CandidateItem) => {
+    if (!confirm(`Remove candidate "${c.name}" (${c.position})?`)) return;
+    try {
+      const res = await fetch('/api/admin/candidates', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: c.id }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        flash(`Candidate "${c.name}" removed.`);
+        fetchAll();
+      } else {
+        flash(d.error || 'Failed to remove candidate', true);
+      }
+    } catch {
+      flash('Network error removing candidate', true);
+    }
+  };
+
+  const handleCandidateFileUpload = async (
+    file: File | undefined,
+    setter: (val: string) => void
+  ) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFile(file, 300, 0.82);
+      setter(dataUrl);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to process image', true);
+    }
   };
 
   const handleAddVoter = async (e: React.FormEvent) => {
@@ -189,12 +332,13 @@ export default function AdminDashboard() {
           name: newName,
           whatsapp: newWhatsapp,
           memberId: newMemberId,
-          code: newCode,
+          code: newCode.trim() || undefined,
           weight: Number(newWeight),
         }),
       });
+      const d = await res.json();
       if (res.ok) {
-        flash('Voter added successfully!');
+        flash(`Voter added! Assigned Unique Code: ${d.member.code}`);
         setNewName('');
         setNewWhatsapp('');
         setNewMemberId('');
@@ -202,8 +346,46 @@ export default function AdminDashboard() {
         setNewWeight('1');
         fetchAll();
       } else {
-        const d = await res.json();
         flash(d.error || 'Failed to add voter', true);
+      }
+    } catch {
+      flash('Network error', true);
+    }
+  };
+
+  const handleRegenerateCode = async (memberId: string) => {
+    try {
+      const res = await fetch('/api/admin/voters', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId, regenerateCode: true }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        flash(`New unique code generated for ${memberId}: ${d.member.code}`);
+        fetchAll();
+      } else {
+        flash(d.error || 'Failed to regenerate code', true);
+      }
+    } catch {
+      flash('Network error', true);
+    }
+  };
+
+  const handleDeleteVoter = async (memberId: string) => {
+    if (!confirm(`Delete member ${memberId}?`)) return;
+    try {
+      const res = await fetch('/api/admin/voters', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        flash(`Member ${memberId} removed.`);
+        fetchAll();
+      } else {
+        flash(d.error || 'Failed to remove member', true);
       }
     } catch {
       flash('Network error', true);
@@ -237,6 +419,7 @@ export default function AdminDashboard() {
       memberId: m.memberId,
       code: m.code,
       url: votingUrl,
+      template: whatsappTemplate,
     });
     try {
       await navigator.clipboard.writeText(text);
@@ -252,11 +435,11 @@ export default function AdminDashboard() {
       const res = await fetch('/api/admin/voters/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csv: bulkCsv }),
+        body: JSON.stringify({ csv: bulkCsv, autoGenerateCodes: autoGenBulkCodes }),
       });
       const d = await res.json();
       if (res.ok) {
-        flash(`Successfully imported ${d.imported} voter(s). Skipped: ${d.skipped}.`);
+        flash(`Successfully imported ${d.imported} voter(s) with unique codes. Skipped: ${d.skipped}.`);
         setBulkCsv('');
         fetchAll();
       } else {
@@ -303,6 +486,7 @@ export default function AdminDashboard() {
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'results', label: '📊 Results' },
+    { id: 'candidates', label: '🧑‍💼 Candidates' },
     { id: 'voters', label: '👥 Voters' },
     { id: 'add-voter', label: '➕ Add Voters' },
     { id: 'whatsapp', label: '💬 WhatsApp Messages' },
@@ -438,6 +622,7 @@ export default function AdminDashboard() {
                     {presidents.map((c, i) => (
                       <div key={c.id} className="flex items-center gap-4">
                         <div className="text-2xl">{i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'}</div>
+                        <CandidateAvatar name={c.name} imageUrl={c.imageUrl} size="sm" />
                         <div className="flex-1">
                           <div className="flex justify-between mb-1 text-sm">
                             <span className="font-bold text-gray-900">{c.name}</span>
@@ -468,6 +653,7 @@ export default function AdminDashboard() {
                     {secretaries.map((c, i) => (
                       <div key={c.id} className="flex items-center gap-4">
                         <div className="text-2xl">{i === 0 ? '🥇' : '🥈'}</div>
+                        <CandidateAvatar name={c.name} imageUrl={c.imageUrl} size="sm" />
                         <div className="flex-1">
                           <div className="flex justify-between mb-1 text-sm">
                             <span className="font-bold text-gray-900">{c.name}</span>
@@ -492,13 +678,233 @@ export default function AdminDashboard() {
               </div>
             )}
 
+            {/* Tab: Candidates Management */}
+            {tab === 'candidates' && (
+              <div className="grid lg:grid-cols-3 gap-6">
+                {/* Add Candidate Form */}
+                <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 lg:col-span-1 h-fit">
+                  <h2 className="text-lg font-bold text-gray-900 mb-2">Add New Candidate</h2>
+                  <p className="text-xs text-gray-500 mb-4">
+                    Add a candidate to President or Secretary with an optional profile photo.
+                  </p>
+                  <form onSubmit={handleAddCandidate} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Candidate Name
+                      </label>
+                      <input
+                        className="input-field"
+                        value={newCandName}
+                        onChange={(e) => setNewCandName(e.target.value)}
+                        required
+                        placeholder="Full name"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Seat / Position
+                      </label>
+                      <select
+                        className="input-field"
+                        value={newCandPosition}
+                        onChange={(e) =>
+                          setNewCandPosition(e.target.value as 'president' | 'secretary')
+                        }
+                      >
+                        <option value="president">President</option>
+                        <option value="secretary">Secretary</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Candidate Photo (Optional)
+                      </label>
+                      <div className="flex items-center gap-3 mb-2">
+                        <CandidateAvatar
+                          name={newCandName || '?'}
+                          imageUrl={newCandImage}
+                          size="lg"
+                        />
+                        <div className="flex-1 space-y-1.5">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) =>
+                              handleCandidateFileUpload(e.target.files?.[0], setNewCandImage)
+                            }
+                            className="block w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer"
+                          />
+                          {newCandImage && (
+                            <button
+                              type="button"
+                              onClick={() => setNewCandImage('')}
+                              className="text-xs text-red-600 hover:underline"
+                            >
+                              Remove photo
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <button type="submit" className="btn-primary w-full py-2.5 rounded-lg font-bold">
+                      + Add Candidate
+                    </button>
+                  </form>
+                </div>
+
+                {/* Existing Candidates List */}
+                <div className="space-y-6 lg:col-span-2">
+                  {(['president', 'secretary'] as const).map((pos) => {
+                    const list = candidatesList.filter((c) => c.position === pos);
+                    return (
+                      <div
+                        key={pos}
+                        className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200"
+                      >
+                        <div className="flex items-center justify-between border-b pb-3 mb-4">
+                          <h3 className="text-base md:text-lg font-bold text-gray-900 capitalize">
+                            {pos} Candidates ({list.length})
+                          </h3>
+                        </div>
+                        <div className="space-y-3">
+                          {list.map((c) => {
+                            const isEditing = editingCandId === c.id;
+                            return (
+                              <div
+                                key={c.id}
+                                className="p-3.5 border border-gray-200 rounded-xl bg-gray-50/50"
+                              >
+                                {isEditing ? (
+                                  <div className="space-y-3">
+                                    <div className="grid sm:grid-cols-2 gap-3">
+                                      <div>
+                                        <label className="block text-[11px] font-semibold uppercase text-gray-500 mb-1">
+                                          Name
+                                        </label>
+                                        <input
+                                          className="input-field text-sm"
+                                          value={editCandName}
+                                          onChange={(e) => setEditCandName(e.target.value)}
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[11px] font-semibold uppercase text-gray-500 mb-1">
+                                          Position
+                                        </label>
+                                        <select
+                                          className="input-field text-sm"
+                                          value={editCandPosition}
+                                          onChange={(e) =>
+                                            setEditCandPosition(
+                                              e.target.value as 'president' | 'secretary'
+                                            )
+                                          }
+                                        >
+                                          <option value="president">President</option>
+                                          <option value="secretary">Secretary</option>
+                                        </select>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-3 flex-wrap">
+                                      <CandidateAvatar
+                                        name={editCandName || c.name}
+                                        imageUrl={editCandImage}
+                                        size="md"
+                                      />
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        onChange={(e) =>
+                                          handleCandidateFileUpload(
+                                            e.target.files?.[0],
+                                            setEditCandImage
+                                          )
+                                        }
+                                        className="text-xs text-gray-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700"
+                                      />
+                                      {editCandImage && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditCandImage('')}
+                                          className="text-xs text-red-600 hover:underline"
+                                        >
+                                          Remove photo
+                                        </button>
+                                      )}
+                                    </div>
+                                    <div className="flex gap-2 justify-end">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingCandId(null)}
+                                        className="btn-secondary text-xs py-1.5 px-3"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateCandidate(c.id)}
+                                        className="btn-primary text-xs py-1.5 px-4 rounded-lg font-semibold"
+                                      >
+                                        Save Changes
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                                    <div className="flex items-center gap-3">
+                                      <CandidateAvatar
+                                        name={c.name}
+                                        imageUrl={c.imageUrl}
+                                        size="md"
+                                      />
+                                      <div>
+                                        <div className="font-bold text-gray-900">{c.name}</div>
+                                        <div className="text-xs text-gray-500">
+                                          {c.voteCount} vote(s) recorded
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => startEditCandidate(c)}
+                                        className="bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors"
+                                      >
+                                        ✏️ Edit / Photo
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteCandidate(c)}
+                                        className="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors"
+                                      >
+                                        ✂️ Cut
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {list.length === 0 && (
+                            <p className="text-xs text-gray-400 py-4 text-center">
+                              No candidates in this position yet.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Tab 2: Voters */}
             {tab === 'voters' && (
               <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                 <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
                   <div>
                     <h2 className="text-lg font-bold text-gray-900">Voter Registry ({members.length})</h2>
-                    <p className="text-xs text-gray-500">All registered voting members and their participation status</p>
+                    <p className="text-xs text-gray-500">All registered voting members, auto-generated unique codes, and participation status</p>
                   </div>
                   <div className="flex gap-2 items-center">
                     <button
@@ -518,11 +924,11 @@ export default function AdminDashboard() {
                       <th className="text-left py-3 px-3 text-gray-600">Name</th>
                       <th className="text-left py-3 px-3 text-gray-600">WhatsApp</th>
                       <th className="text-left py-3 px-3 text-gray-600">Member ID</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Code</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Unique Code</th>
                       <th className="text-left py-3 px-3 text-gray-600">Weight</th>
                       <th className="text-left py-3 px-3 text-gray-600">Code Sent</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Voting Status</th>
-                      <th className="text-left py-3 px-3 text-gray-600">Voted At</th>
+                      <th className="text-left py-3 px-3 text-gray-600">Status</th>
+                      <th className="text-right py-3 px-3 text-gray-600">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -557,8 +963,28 @@ export default function AdminDashboard() {
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-3 text-gray-500 text-xs">
-                          {m.votedAt ? new Date(m.votedAt).toLocaleString() : '—'}
+                        <td className="py-3 px-3 text-right">
+                          <div className="flex justify-end gap-2">
+                            {!m.hasVoted && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRegenerateCode(m.memberId)}
+                                  className="text-xs text-blue-600 hover:underline font-medium"
+                                  title="Generate a brand-new unique code"
+                                >
+                                  🔄 New Code
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteVoter(m.memberId)}
+                                  className="text-xs text-red-600 hover:underline font-medium"
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -578,7 +1004,7 @@ export default function AdminDashboard() {
                 <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
                   <h2 className="text-lg font-bold text-gray-900 mb-2">Add Single Voter</h2>
                   <p className="text-xs text-gray-500 mb-4">
-                    Register an individual member with their WhatsApp number, Name, Member ID, Unique Code, and Weight.
+                    Unique codes are <strong>automatically generated</strong> and guaranteed not to match any other member.
                   </p>
                   <form onSubmit={handleAddVoter} className="space-y-4">
                     <div>
@@ -618,24 +1044,14 @@ export default function AdminDashboard() {
                       />
                     </div>
                     <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-semibold uppercase text-gray-600">
-                          Unique 5-Char Code
-                        </label>
-                        <button
-                          type="button"
-                          onClick={generateRandomCode}
-                          className="text-xs text-blue-600 hover:text-blue-800 font-semibold"
-                        >
-                          🎲 Generate Random
-                        </button>
-                      </div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Unique 5-Char Code (Optional — Auto-Generated)
+                      </label>
                       <input
-                        className="input-field font-mono uppercase"
+                        className="input-field font-mono uppercase bg-gray-50"
                         value={newCode}
                         onChange={(e) => setNewCode(e.target.value)}
-                        required
-                        placeholder="e.g. MDD4V"
+                        placeholder="Leave blank to auto-generate unique code"
                       />
                     </div>
                     <div>
@@ -655,7 +1071,7 @@ export default function AdminDashboard() {
                       </p>
                     </div>
                     <button type="submit" className="btn-primary w-full py-2.5 rounded-lg font-bold">
-                      Add Member
+                      Add Member (Auto-Generate Code)
                     </button>
                   </form>
                 </div>
@@ -665,17 +1081,26 @@ export default function AdminDashboard() {
                   <p className="text-xs text-gray-500 mb-3">
                     Paste directly from Excel / Google Sheets or CSV. Format:{' '}
                     <code className="bg-gray-100 px-1 py-0.5 rounded text-blue-700">
-                      WhatsApp, Name, Member ID, Unique Code, Weight
+                      WhatsApp, Name, Member ID, Weight
                     </code>{' '}
                     (Weight is optional, defaults to 1).
                   </p>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg mb-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoGenBulkCodes}
+                      onChange={(e) => setAutoGenBulkCodes(e.target.checked)}
+                      className="accent-emerald-600 w-4 h-4"
+                    />
+                    <span>Auto-generate guaranteed-unique 5-char codes for every member</span>
+                  </label>
                   <form onSubmit={handleBulkImport} className="space-y-4">
                     <textarea
-                      className="input-field font-mono text-xs h-64 resize-none"
+                      className="input-field font-mono text-xs h-56 resize-none"
                       value={bulkCsv}
                       onChange={(e) => setBulkCsv(e.target.value)}
                       placeholder={
-                        "8801711111111,Mahmudur Rahman Mahi,SWW-940,MDD4V,1\n8801722222222,Ayesha Siddiqua,SWW-941,K9P2M,2"
+                        "8801711111111,Mahmudur Rahman Mahi,SWW-940,1\n8801722222222,Ayesha Siddiqua,SWW-941,2"
                       }
                       required
                     />
@@ -691,49 +1116,93 @@ export default function AdminDashboard() {
             {tab === 'whatsapp' && (
               <div className="space-y-6">
                 <div className="grid lg:grid-cols-2 gap-6">
-                  <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                    <h2 className="text-lg font-bold text-gray-900 mb-2">
-                      💬 WhatsApp Message Settings
-                    </h2>
-                    <p className="text-xs text-gray-500 mb-4">
-                      Verify the voting portal URL included in every member&apos;s WhatsApp message.
-                    </p>
-                    <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
-                      Voting Portal URL
-                    </label>
-                    <input
-                      type="url"
-                      className="input-field text-sm font-mono mb-4"
-                      value={votingUrl}
-                      onChange={(e) => setVotingUrl(e.target.value)}
-                      placeholder="https://sww-voting-app.vercel.app/"
-                    />
-                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-xs text-blue-900 space-y-1.5">
-                      <div className="font-bold">⏱️ 1-Hour-Before Automation</div>
-                      <p>
-                        All registered members with their WhatsApp number, Name, Member ID, and Unique Code are stored in the database.
+                  <form
+                    onSubmit={handleSaveWhatsAppTemplate}
+                    className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 space-y-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-lg font-bold text-gray-900">
+                          💬 Editable WhatsApp Message Template
+                        </h2>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          Customize the message wording below. Placeholders auto-fill each member&apos;s uploaded data.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWhatsappTemplate(DEFAULT_WHATSAPP_TEMPLATE)}
+                        className="text-xs text-blue-600 hover:underline shrink-0 font-medium"
+                      >
+                        Reset Default
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Voting Portal URL ([URL])
+                      </label>
+                      <input
+                        type="url"
+                        className="input-field text-sm font-mono"
+                        value={votingUrl}
+                        onChange={(e) => setVotingUrl(e.target.value)}
+                        placeholder="https://sww-voting-app.vercel.app/"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold uppercase text-gray-600 mb-1">
+                        Message Format
+                      </label>
+                      <textarea
+                        className="input-field font-sans text-xs h-48 resize-y leading-relaxed"
+                        value={whatsappTemplate}
+                        onChange={(e) => setWhatsappTemplate(e.target.value)}
+                        required
+                      />
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {['[Name]', '[Member ID]', '[Unique Code]', '[URL]'].map((tag) => (
+                          <span
+                            key={tag}
+                            className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-mono"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button type="submit" className="btn-primary w-full py-2.5 rounded-lg font-bold">
+                      Save Template & URL
+                    </button>
+                  </form>
+
+                  <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200 flex flex-col justify-between space-y-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-gray-900 mb-1">
+                        Live Message Preview
+                      </h2>
+                      <p className="text-xs text-gray-500 mb-3">
+                        Preview using {members[0] ? `uploaded member "${members[0].name || members[0].memberId}"` : 'sample member'}:
                       </p>
+                      <pre className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs font-sans whitespace-pre-wrap text-gray-800 leading-relaxed">
+                        {formatWhatsAppMessage({
+                          name: members[0]?.name || 'Mahmudur Rahman Mahi',
+                          memberId: members[0]?.memberId || 'SWW-940',
+                          code: members[0]?.code || 'MDD4V',
+                          url: votingUrl,
+                          template: whatsappTemplate,
+                        })}
+                      </pre>
+                    </div>
+
+                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-xs text-blue-900 space-y-1">
+                      <div className="font-bold">⏱️ 1-Hour-Before Auto-Sender Sync</div>
                       <p>
-                        You can send messages individually right here using <strong>Send on WhatsApp</strong>, or run the 1-hour-before auto-sender script from your computer (which sends automatically and marks each member as <strong>Sent</strong>).
+                        Saving this template updates your database automatically — your Mac auto-sender script (<code className="bg-white px-1 rounded">npm run whatsapp:auto</code>) will send this exact format 1 hour before voting starts.
                       </p>
                     </div>
-                  </div>
-
-                  <div className="card bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-                    <h2 className="text-lg font-bold text-gray-900 mb-2">
-                      Message Format Preview
-                    </h2>
-                    <p className="text-xs text-gray-500 mb-3">
-                      Exact WhatsApp message that will be delivered to each member:
-                    </p>
-                    <pre className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs font-sans whitespace-pre-wrap text-gray-800 leading-relaxed">
-                      {formatWhatsAppMessage({
-                        name: members[0]?.name || 'Mahmudur Rahman Mahi',
-                        memberId: members[0]?.memberId || 'SWW-940',
-                        code: members[0]?.code || 'MDD4V',
-                        url: votingUrl,
-                      })}
-                    </pre>
                   </div>
                 </div>
 
@@ -744,7 +1213,7 @@ export default function AdminDashboard() {
                         Member Message Queue ({members.filter((m) => m.codeSent).length}/{members.length} Sent)
                       </h2>
                       <p className="text-xs text-gray-500">
-                        Click &quot;Send on WhatsApp&quot; to open pre-filled WhatsApp Web/App for any member, or copy the message.
+                        Send individually with WhatsApp Web or copy the personalized message.
                       </p>
                     </div>
                   </div>
@@ -766,6 +1235,7 @@ export default function AdminDashboard() {
                           memberId: m.memberId,
                           code: m.code,
                           url: votingUrl,
+                          template: whatsappTemplate,
                         });
                         const waUrl = m.whatsapp ? buildWaMeUrl(m.whatsapp, msgText) : null;
                         return (

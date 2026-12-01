@@ -39,6 +39,7 @@ export async function GET(req: NextRequest) {
       id: c.id,
       name: c.name,
       position: c.position,
+      imageUrl: c.imageUrl,
       rawVotes: c.votes.length,
       weightedVotes: c.votes.reduce((sum, v) => sum + v.weightApplied, 0),
     }));

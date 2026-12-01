@@ -8,6 +8,16 @@ const { Client, LocalAuth } = require('whatsapp-web.js');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 const DEFAULT_VOTING_URL = process.env.VOTING_URL || 'https://sww-voting-app.vercel.app/';
+const DEFAULT_WHATSAPP_TEMPLATE = [
+  'Dear [Name],',
+  'Here are your details for the SWW Committee voting:',
+  'Member ID: [Member ID]',
+  'Unique Code: [Unique Code]',
+  'URL: [URL]',
+  'Please use your Member ID and Unique Code to cast your vote. Do not share your code with anyone. Your vote is important to us. Thank you!',
+  '                      Rayan Khan Hamim,',
+  '                       IT Head, SWW',
+].join('\n');
 const CHROME_MAC_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const args = process.argv.slice(2);
@@ -37,19 +47,33 @@ function normalizeWhatsAppNumber(raw) {
   return digits;
 }
 
-function formatWhatsAppMessage({ name, memberId, code, url }) {
+function formatWhatsAppMessage({ name, memberId, code, url, template }) {
   const displayName = (name && name.trim()) || memberId;
   const votingUrl = (url && url.trim()) || DEFAULT_VOTING_URL;
-  return [
-    `Dear ${displayName},`,
-    `Here are your details for the SWW Committee voting:`,
-    `Member ID: ${memberId}`,
-    `Unique Code: ${code}`,
-    `URL: ${votingUrl}`,
-    `Please use your Member ID and Unique Code to cast your vote. Do not share your code with anyone. Your vote is important to us. Thank you!`,
-    `                      Rayan Khan Hamim,`,
-    `                       IT Head, SWW`,
-  ].join('\n');
+  const tpl = (template && template.trim()) || DEFAULT_WHATSAPP_TEMPLATE;
+
+  return tpl
+    .replace(/\[Name\]|\{name\}/gi, displayName)
+    .replace(/\[Member\s*ID\]|\{memberId\}|\{member_id\}/gi, memberId)
+    .replace(/\[Unique\s*Code\]|\{code\}|\{unique_code\}/gi, code)
+    .replace(/\[URL\]|\{url\}/gi, votingUrl);
+}
+
+async function getSavedMessageSettings() {
+  try {
+    const { rows } = await pool.query(
+      `SELECT voting_url, whatsapp_message_template FROM election_settings WHERE id = 1`
+    );
+    return {
+      votingUrl: rows[0]?.voting_url || DEFAULT_VOTING_URL,
+      template: rows[0]?.whatsapp_message_template || DEFAULT_WHATSAPP_TEMPLATE,
+    };
+  } catch {
+    return {
+      votingUrl: DEFAULT_VOTING_URL,
+      template: DEFAULT_WHATSAPP_TEMPLATE,
+    };
+  }
 }
 
 function formatDuration(ms) {
@@ -111,13 +135,16 @@ async function sendPendingMembers(client) {
   let sent = 0;
   let failed = 0;
 
+  const { votingUrl, template } = await getSavedMessageSettings();
+
   for (let i = 0; i < members.length; i++) {
     const m = members[i];
     const message = formatWhatsAppMessage({
       name: m.name,
       memberId: m.member_id,
       code: m.code,
-      url: DEFAULT_VOTING_URL,
+      url: votingUrl,
+      template,
     });
 
     try {
@@ -236,11 +263,13 @@ async function main() {
       if (isLoginOnly) {
         console.log('🎉 Login saved! You can now run "npm run whatsapp:auto" before the election.');
       } else if (testPhoneArg) {
+        const { votingUrl, template } = await getSavedMessageSettings();
         const sampleMsg = formatWhatsAppMessage({
           name: 'Mahmudur Rahman Mahi',
           memberId: 'SWW-940',
           code: 'MDD4V',
-          url: DEFAULT_VOTING_URL,
+          url: votingUrl,
+          template,
         });
         const sentTo = await sendToNumber(client, testPhoneArg, sampleMsg);
         console.log(`✅ Test message sent to ${sentTo}! Check your WhatsApp.`);

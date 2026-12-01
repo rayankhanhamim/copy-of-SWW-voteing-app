@@ -7,7 +7,7 @@ export async function GET() {
   try {
     const candidates = await prisma.candidate.findMany({
       orderBy: [{ position: 'asc' }, { id: 'asc' }],
-      select: { id: true, name: true, position: true },
+      select: { id: true, name: true, position: true, imageUrl: true },
     });
     return NextResponse.json(candidates);
   } catch (error) {
