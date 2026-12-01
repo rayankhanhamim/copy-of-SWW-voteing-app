@@ -8,7 +8,11 @@
     "start": "next start",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "whatsapp:login": "node whatsapp-sender/index.js --login-only",
+    "whatsapp:auto": "node whatsapp-sender/index.js",
+    "whatsapp:test": "node whatsapp-sender/index.js --test",
+    "whatsapp:now": "node whatsapp-sender/index.js --now"
   },
   "prisma": {
     "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"

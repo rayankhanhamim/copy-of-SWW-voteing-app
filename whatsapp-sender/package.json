@@ -1,0 +1,12 @@
+{
+  "name": "sww-whatsapp-sender",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free local WhatsApp auto-sender for SWW Committee Voting (runs 1 hour before start time)",
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.1",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.26.0"
+  }
+}

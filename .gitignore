@@ -29,3 +29,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# whatsapp local auto-sender session & deps (keep private, never push)
+whatsapp-sender/node_modules
+whatsapp-sender/.wwebjs_auth
+whatsapp-sender/.wwebjs_cache
