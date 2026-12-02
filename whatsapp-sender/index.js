@@ -1,24 +1,29 @@
 const fs = require('fs');
 const path = require('path');
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 const qrcode = require('qrcode-terminal');
 const { Client, LocalAuth } = require('whatsapp-web.js');
+
+// Prisma stores PostgreSQL `timestamp` values as UTC fields without a timezone
+// marker. The default `pg` parser treats those fields as the computer's local
+// timezone, which can shift the election time on machines set to UTC+6.
+// Parse them as UTC so the sender uses the same instant as the website.
+types.setTypeParser(types.builtins.TIMESTAMP, (value) =>
+  new Date(`${value.replace(' ', 'T')}Z`)
+);
 
 // Load root .env
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
-const DEFAULT_VOTING_URL = process.env.VOTING_URL || 'https://sww-voting-app.vercel.app/';
+const DEFAULT_VOTING_URL = process.env.VOTING_URL || '';
 const DEFAULT_WHATSAPP_TEMPLATE = [
   'Dear [Name],',
-  'Here are your details for the SWW Committee voting:',
+  'Here are your voting details:',
   'Member ID: [Member ID]',
   'Unique Code: [Unique Code]',
   'URL: [URL]',
-  'Please use your Member ID and Unique Code to cast your vote. Do not share your code with anyone. Your vote is important to us. Thank you!',
-  '                      Rayan Khan Hamim,',
-  '                       IT Head, SWW',
+  'Use your Member ID and Unique Code to cast your vote. Do not share your code with anyone. Thank you.',
 ].join('\n');
-const CHROME_MAC_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const args = process.argv.slice(2);
 const isLoginOnly = args.includes('--login-only');
@@ -41,9 +46,6 @@ const pool = new Pool({
 function normalizeWhatsAppNumber(raw) {
   const digits = String(raw || '').replace(/[^\d]/g, '');
   if (!digits) return '';
-  if (digits.startsWith('01') && digits.length === 11) {
-    return `88${digits}`;
-  }
   return digits;
 }
 
@@ -88,14 +90,31 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function findChromeExecutable() {
+  const candidates = process.platform === 'win32'
+    ? [
+        path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      ]
+    : [
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/usr/bin/google-chrome',
+        '/usr/bin/google-chrome-stable',
+      ];
+
+  return candidates.find((candidate) => candidate && fs.existsSync(candidate));
+}
+
 function createWhatsAppClient() {
   const puppeteerOptions = {
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
   };
 
-  if (fs.existsSync(CHROME_MAC_PATH)) {
-    puppeteerOptions.executablePath = CHROME_MAC_PATH;
+  const chromeExecutable = findChromeExecutable();
+  if (chromeExecutable) {
+    puppeteerOptions.executablePath = chromeExecutable;
   }
 
   return new Client({
@@ -234,7 +253,7 @@ async function runAutoLoop(client) {
 }
 
 async function main() {
-  console.log('🚀 Starting SWW WhatsApp Auto-Sender...');
+  console.log('🚀 Starting Voting App WhatsApp Sender...');
   if (testIndex !== -1 && !testPhoneArg) {
     console.error('❌ Please provide a phone number for testing. Example:\n   npm run whatsapp:test -- 01712345678');
     process.exit(1);
@@ -265,9 +284,9 @@ async function main() {
       } else if (testPhoneArg) {
         const { votingUrl, template } = await getSavedMessageSettings();
         const sampleMsg = formatWhatsAppMessage({
-          name: 'Mahmudur Rahman Mahi',
-          memberId: 'SWW-940',
-          code: 'MDD4V',
+          name: 'Test Member',
+          memberId: 'TEST-001',
+          code: 'TEST1',
           url: votingUrl,
           template,
         });

@@ -37,10 +37,10 @@ export function useElectionTimer(): ElectionTimerResult {
   const [startTime, setStartTime] = useState<Date | null>(null);
   const [endTime, setEndTime] = useState<Date | null>(null);
   const [resultsTime, setResultsTime] = useState<Date | null>(null);
-  const [orgName, setOrgName] = useState('Committee Election 2027');
+  const [orgName, setOrgName] = useState('Your Organization');
   const [headerSubtitle, setHeaderSubtitle] = useState('Official Voting Portal');
   const [logoSvg, setLogoSvg] = useState<string | null>(null);
-  const [footerText, setFooterText] = useState('© 2027 Organization Committee. All rights reserved.');
+  const [footerText, setFooterText] = useState('© Your Organization. All rights reserved.');
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [tick, setTick] = useState(0);
 

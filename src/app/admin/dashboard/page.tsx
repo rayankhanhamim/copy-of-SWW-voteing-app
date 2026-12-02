@@ -99,7 +99,7 @@ export default function AdminDashboard() {
   const [delayInput, setDelayInput] = useState('10');
 
   // Branding form
-  const [orgNameInput, setOrgNameInput] = useState('Committee Election 2027');
+  const [orgNameInput, setOrgNameInput] = useState('Your Organization');
   const [headerSubtitleInput, setHeaderSubtitleInput] = useState('Official Voting Portal');
   const [logoSvgInput, setLogoSvgInput] = useState('');
   const [footerTextInput, setFooterTextInput] = useState('© 2027 Organization Committee. All rights reserved.');
@@ -512,7 +512,7 @@ export default function AdminDashboard() {
               </div>
             )}
             <div>
-              <div className="text-xl font-bold">{settings?.orgName || 'Committee Election 2027'}</div>
+              <div className="text-xl font-bold">{settings?.orgName || 'Your Organization'}</div>
               <div className="text-blue-300 text-xs">Admin Control Center</div>
             </div>
           </div>
@@ -1016,7 +1016,7 @@ export default function AdminDashboard() {
                         value={newWhatsapp}
                         onChange={(e) => setNewWhatsapp(e.target.value)}
                         required
-                        placeholder="e.g. +8801712345678"
+                        placeholder="e.g. +15551234567"
                       />
                     </div>
                     <div>
@@ -1028,7 +1028,7 @@ export default function AdminDashboard() {
                         value={newName}
                         onChange={(e) => setNewName(e.target.value)}
                         required
-                        placeholder="e.g. Mahmudur Rahman Mahi"
+                        placeholder="e.g. Jordan Lee"
                       />
                     </div>
                     <div>
@@ -1040,7 +1040,7 @@ export default function AdminDashboard() {
                         value={newMemberId}
                         onChange={(e) => setNewMemberId(e.target.value)}
                         required
-                        placeholder="e.g. SWW-940"
+                        placeholder="e.g. MEMBER-001"
                       />
                     </div>
                     <div>
@@ -1100,7 +1100,7 @@ export default function AdminDashboard() {
                       value={bulkCsv}
                       onChange={(e) => setBulkCsv(e.target.value)}
                       placeholder={
-                        "8801711111111,Mahmudur Rahman Mahi,SWW-940,1\n8801722222222,Ayesha Siddiqua,SWW-941,2"
+                        "+15551234567,Jordan Lee,MEMBER-001,1\n+15557654321,Taylor Kim,MEMBER-002,2"
                       }
                       required
                     />
@@ -1147,7 +1147,7 @@ export default function AdminDashboard() {
                         className="input-field text-sm font-mono"
                         value={votingUrl}
                         onChange={(e) => setVotingUrl(e.target.value)}
-                        placeholder="https://sww-voting-app.vercel.app/"
+                        placeholder="https://your-project.vercel.app/"
                       />
                     </div>
 
@@ -1188,9 +1188,9 @@ export default function AdminDashboard() {
                       </p>
                       <pre className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-xs font-sans whitespace-pre-wrap text-gray-800 leading-relaxed">
                         {formatWhatsAppMessage({
-                          name: members[0]?.name || 'Mahmudur Rahman Mahi',
-                          memberId: members[0]?.memberId || 'SWW-940',
-                          code: members[0]?.code || 'MDD4V',
+                          name: members[0]?.name || 'Jordan Lee',
+                          memberId: members[0]?.memberId || 'MEMBER-001',
+                          code: members[0]?.code || 'TEST1',
                           url: votingUrl,
                           template: whatsappTemplate,
                         })}
@@ -1200,7 +1200,7 @@ export default function AdminDashboard() {
                     <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-xs text-blue-900 space-y-1">
                       <div className="font-bold">⏱️ 1-Hour-Before Auto-Sender Sync</div>
                       <p>
-                        Saving this template updates your database automatically — your Mac auto-sender script (<code className="bg-white px-1 rounded">npm run whatsapp:auto</code>) will send this exact format 1 hour before voting starts.
+                        Saving this template updates your database automatically — the local auto-sender script (<code className="bg-white px-1 rounded">npm run whatsapp:auto</code>) will send this exact format 1 hour before voting starts.
                       </p>
                     </div>
                   </div>
@@ -1323,7 +1323,7 @@ export default function AdminDashboard() {
                       className="input-field text-base font-medium"
                       value={orgNameInput}
                       onChange={(e) => setOrgNameInput(e.target.value)}
-                      placeholder="e.g. Committee Election 2027"
+                      placeholder="e.g. Your Organization Election"
                       required
                     />
                   </div>

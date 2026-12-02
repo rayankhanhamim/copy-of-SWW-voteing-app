@@ -15,10 +15,10 @@ export async function GET() {
         startTime: null,
         endTime: null,
         resultsTime: null,
-        orgName: 'Committee Election 2027',
+        orgName: 'Your Organization',
         headerSubtitle: 'Official Voting Portal',
         logoSvg: null,
-        footerText: '© 2027 Organization Committee. All rights reserved.',
+        footerText: '© Your Organization. All rights reserved.',
         durationMinutes: 30,
       });
     }
@@ -42,10 +42,10 @@ export async function GET() {
       startTime: startTime.toISOString(),
       endTime: endTime.toISOString(),
       resultsTime: resultsTime.toISOString(),
-      orgName: settings.orgName || 'Committee Election 2027',
+      orgName: settings.orgName || 'Your Organization',
       headerSubtitle: settings.headerSubtitle || 'Official Voting Portal',
       logoSvg: settings.logoSvg || null,
-      footerText: settings.footerText || '© 2027 Organization Committee. All rights reserved.',
+      footerText: settings.footerText || '© Your Organization. All rights reserved.',
       durationMinutes: settings.durationMinutes,
     });
   } catch (error) {

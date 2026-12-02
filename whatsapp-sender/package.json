@@ -1,8 +1,8 @@
 {
-  "name": "sww-whatsapp-sender",
+  "name": "voting-app-whatsapp-sender",
   "version": "1.0.0",
   "private": true,
-  "description": "Free local WhatsApp auto-sender for SWW Committee Voting (runs 1 hour before start time)",
+  "description": "Local WhatsApp sender for the voting-app template (runs one hour before the election starts)",
   "dependencies": {
     "dotenv": "^16.4.7",
     "pg": "^8.13.1",

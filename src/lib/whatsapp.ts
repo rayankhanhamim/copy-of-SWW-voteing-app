@@ -1,14 +1,12 @@
-export const DEFAULT_VOTING_URL = 'https://sww-voting-app.vercel.app/';
+export const DEFAULT_VOTING_URL = process.env.NEXT_PUBLIC_VOTING_URL || '';
 
 export const DEFAULT_WHATSAPP_TEMPLATE = [
   'Dear [Name],',
-  'Here are your details for the SWW Committee voting:',
+  'Here are your voting details:',
   'Member ID: [Member ID]',
   'Unique Code: [Unique Code]',
   'URL: [URL]',
-  'Please use your Member ID and Unique Code to cast your vote. Do not share your code with anyone. Your vote is important to us. Thank you!',
-  '                      Rayan Khan Hamim,',
-  '                       IT Head, SWW',
+  'Use your Member ID and Unique Code to cast your vote. Do not share your code with anyone. Thank you.',
 ].join('\n');
 
 export function formatWhatsAppMessage(params: {
@@ -32,10 +30,6 @@ export function formatWhatsAppMessage(params: {
 export function normalizeWhatsAppNumber(raw: string): string {
   const digits = raw.replace(/[^\d]/g, '');
   if (!digits) return '';
-  // Auto-prepend Bangladesh country code (88) for local 11-digit numbers starting with 01
-  if (digits.startsWith('01') && digits.length === 11) {
-    return `88${digits}`;
-  }
   return digits;
 }
 

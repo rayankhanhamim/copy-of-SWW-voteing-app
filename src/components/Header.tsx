@@ -11,7 +11,7 @@ interface HeaderProps {
 }
 
 export default function Header({
-  orgName = 'Committee Election 2027',
+  orgName = 'Your Organization',
   headerSubtitle = 'Official Voting Portal',
   logoSvg,
   showAdminLink = true,

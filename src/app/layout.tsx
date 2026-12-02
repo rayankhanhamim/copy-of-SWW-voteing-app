@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Committee Election 2027',
-  description: 'Official voting portal for Committee Election 2027',
+  title: 'Voting App',
+  description: 'A configurable voting portal',
 };
 
 export default function RootLayout({
